@@ -1,4 +1,4 @@
-import { collectionName, editions, passageKey, translationName, type Passage } from '../content';
+import { collectionName, editions, passageKey, referenceLabel, translationName, type Passage } from '../content';
 import { words } from '../engine';
 import { escapeHtml as e } from '../html';
 import { planProgress, plans, planTranslation, verseOfTheDay } from '../plans';
@@ -19,7 +19,7 @@ function card(p: Passage, index: number): string {
   const progress = ui.state.progress[passageKey(p)];
   return `<article class="verse-card"><span class="card-index" aria-hidden="true">${String(index + 1).padStart(2, '0')}</span>
     <div class="card-copy"><p class="eyebrow">${p.testament === 'OT' ? 'OLD' : 'NEW'} TESTAMENT <span>· ${e(translationName(p))}</span></p>
-    <h3>${e(p.reference)}</h3><p>${e(p.title)}</p>
+    <h3>${e(label(p))}</h3><p>${e(p.title)}</p>
     <p class="small">${words(p.text).length} words · ${progress ? `${plural(progress.unaided, 'unaided recall')}` : 'Not yet practised'}</p></div>
     <button class="card-start" data-start="${e(passageKey(p))}" aria-label="Practise ${e(label(p))}">Practise <span aria-hidden="true">↗</span></button></article>`;
 }
@@ -60,7 +60,7 @@ function daily(): string {
   const verse = verseOfTheDay(today);
   const plan = plans.find(p => p.verses.includes(verse))!;
   return `<article class="feature-card daily" aria-labelledby="daily-heading"><p class="eyebrow">VERSE OF THE DAY · ${e(day(today).toUpperCase())}</p>
-    <h2 id="daily-heading">${e(verse.reference)}</h2><p class="muted">From ${e(plan.title)}. The same verse for everyone today.</p>
+    <h2 id="daily-heading">${e(referenceLabel(verse.reference, planTranslation(ui.state.preferences.translation)))}</h2><p class="muted">From ${e(plan.title)}. The same verse for everyone today.</p>
     <button data-action="daily">Read today’s verse <span aria-hidden="true">→</span></button>${loadStatus()}</article>`;
 }
 
@@ -74,7 +74,7 @@ function currentPlan(): string {
   const { plan, progress } = active;
   return `<article class="feature-card" aria-labelledby="plan-heading"><p class="eyebrow">YOUR PLAN</p>
     <h2 id="plan-heading">${e(plan.title)}</h2>${meter(progress.kept, progress.total)}
-    <button data-plan="${e(plan.id)}">Continue with ${e(plan.verses[progress.next!].reference)} <span aria-hidden="true">→</span></button></article>`;
+    <button data-plan="${e(plan.id)}">Continue with ${e(referenceLabel(plan.verses[progress.next!].reference, translation))} <span aria-hidden="true">→</span></button></article>`;
 }
 
 export const meter = (kept: number, total: number) =>
@@ -87,14 +87,14 @@ export function today(): string {
   const resume = ui.state.run && ui.state.run.stage !== 'results' ? runPassage() : undefined;
   return `<section class="hero">
       <div><p class="eyebrow">A LITTLE EACH DAY. A WORD FOR LIFE.</p><h1 id="page-title" tabindex="-1">Make room for<br> the Word.</h1>
-      <p class="lead">Joshua 1:8</p>
+      <p class="lead">${e(referenceLabel('Joshua 1:8', planTranslation(ui.state.preferences.translation)))}</p>
       <p class="muted hero-note">Read slowly. Build familiarity. Recall in your own time.</p>
-      ${resume ? `<button class="primary" data-nav="practice">Continue ${e(resume.reference)} <span aria-hidden="true">→</span></button>`
-        : list[0] ? `<button class="primary" data-start="${e(passageKey(list[0]))}">Begin with ${e(list[0].reference)} <span aria-hidden="true">→</span></button>`
+      ${resume ? `<button class="primary" data-nav="practice">Continue ${e(label(resume))} <span aria-hidden="true">→</span></button>`
+        : list[0] ? `<button class="primary" data-start="${e(passageKey(list[0]))}">Begin with ${e(label(list[0]))} <span aria-hidden="true">→</span></button>`
         : '<button class="primary" data-action="add-personal">Add your first passage →</button>'}</div>
       <aside class="rhythm" aria-label="Your practice rhythm"><span class="eyebrow">YOUR PRACTICE, NOT A RACE</span><div class="stat-row"><div><strong>${streak}</strong><span>${streak === 1 ? 'day' : 'days'} in a row</span></div><div><strong>${due.length}</strong><span>reviews ready</span></div></div>
       <p class="small xp-line">${ui.state.journey?.xp ?? 0} XP · ${plural(ui.state.journey?.freezes ?? 0, 'streak freeze')} saved</p>
-      <div class="rhythm-line"></div><p>Small moments.<br>Lasting words.</p><span class="small">Inspired by Joshua 1:8</span></aside>
+      <div class="rhythm-line"></div><p>Small moments.<br>Lasting words.</p><span class="small">Inspired by ${e(referenceLabel('Joshua 1:8', planTranslation(ui.state.preferences.translation)))}</span></aside>
     </section>
     <div class="feature-grid">${daily()}${currentPlan()}</div>
     ${reviews()}

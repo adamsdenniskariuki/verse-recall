@@ -6,6 +6,7 @@ import { privateModel, privateSize } from '../find-voice';
 import { MODELS } from '../voice/models';
 import { EMBEDDING, meaningSize } from '../semantic/models';
 import { TOPICS } from '../search/topic-data';
+import { referenceLabel } from '../content';
 
 const STRATEGY: Record<string, string> = { reference: 'Reference match', keyword: 'Keywords (wording similarity)', meaning: 'Meaning (related idea)', topic: 'Topic selection' };
 const TRANSLATIONS = [['webbe', 'WEB British'], ['bsb', 'BSB'], ['kjv', 'KJV']] as const;
@@ -45,6 +46,7 @@ function result(index: number): string {
   const f = ui.find.found![index];
   const shown = ui.find.shown[index];
   if (!shown) return '';
+  const label = referenceLabel(shown.reference, ui.find.shownTranslation);
   const id = `find-result-${index}`;
   const text = shown.parts.length
     ? shown.parts.map(p => p.mark ? `<mark>${e(p.text)}</mark>` : e(p.text)).join('')
@@ -53,16 +55,16 @@ function result(index: number): string {
     ${shown.before.map(v => `<p><sup>${v.verse}</sup> ${e(v.text)}</p>`).join('')}
     <p class="current"><sup>${f.verse}</sup> ${shown.parts.map(p => e(p.text)).join('')}</p>
     ${shown.after.map(v => `<p><sup>${v.verse}</sup> ${e(v.text)}</p>`).join('')}</details>` : '';
-  const share = typeof navigator.share === 'function' ? `<button data-find-share="${index}" aria-label="Share ${e(shown.reference)}">Share</button>` : '';
+  const share = typeof navigator.share === 'function' ? `<button data-find-share="${index}" aria-label="Share ${e(label)}">Share</button>` : '';
   return `<li><article class="find-result" aria-labelledby="${id}">
-    <div class="find-result-head"><h3 id="${id}">${e(shown.reference)}</h3>
+    <div class="find-result-head"><h3 id="${id}">${e(label)}</h3>
     <span class="find-score"><span>${Math.round(f.confidence * 100)}% search score</span> · ${f.strategies.map(s => e(STRATEGY[s] ?? s)).join(' + ')}</span></div>
     <blockquote class="find-text">${text}</blockquote>${context}
     <div class="find-actions">
       <button class="primary" data-find-practise="${index}" ${shown.parts.length ? '' : 'disabled'}>Practise</button>
-      <button data-find-add="${index}" ${shown.parts.length ? '' : 'disabled'} aria-label="Add to my verses: ${e(shown.reference)}">Add to my verses</button>
-      <button data-find-open="${index}" aria-label="Open in reader: ${e(shown.reference)}">Open in reader</button>
-      <button data-find-copy="${index}" ${shown.parts.length ? '' : 'disabled'} aria-label="Copy ${e(shown.reference)}">Copy</button>${share}
+      <button data-find-add="${index}" ${shown.parts.length ? '' : 'disabled'} aria-label="Add to my verses: ${e(label)}">Add to my verses</button>
+      <button data-find-open="${index}" aria-label="Open in reader: ${e(label)}">Open in reader</button>
+      <button data-find-copy="${index}" ${shown.parts.length ? '' : 'disabled'} aria-label="Copy ${e(label)}">Copy</button>${share}
     </div>${openInLinks(shown.reference, ui.state.preferences.openIn ?? DEFAULT_OPEN_IN)}</article></li>`;
 }
 
@@ -114,7 +116,7 @@ export const clock = (ms: number) => {
 /** Verses heard in live mode, newest first. Re-rendered in place as verses arrive. */
 export function liveList(): string {
   const { detections, phase } = ui.find.live;
-  const items = detections.map((d, i) => `<li><div class="live-item-head"><strong>${e(d.reference)}</strong>
+  const items = detections.map((d, i) => `<li><div class="live-item-head"><strong>${e(d.reference)} · version not identified</strong>
     <span class="live-how">${d.how === 'quote' ? 'Quoted' : 'Referenced'} · ${clock(d.at * 1000)}</span></div>
     <p class="small muted">“${e(d.heard)}”</p>
     <button type="button" data-live-show="${i}" aria-label="Show ${e(d.reference)}">Show</button></li>`).reverse().join('');
@@ -127,10 +129,10 @@ export function relatedList(): string {
   return `<div id="live-related-results">${live.related ? `<h3 class="small">Related suggestions — not quotations</h3>
     <p class="small" role="status" aria-live="polite">${e(live.relatedStatus || 'Suggestions will appear after the next completed speech. No extra models are downloaded.')}</p>
     <ol class="live-list" aria-label="Related verse suggestions">${live.suggestions.map(s => `<li>
-      <div class="live-item-head"><strong>${e(s.shown.reference)}</strong><span class="live-how">${s.found.strategies.map(strategy => e(STRATEGY[strategy])).join(' + ')} · ${clock(s.at * 1000)}</span></div>
+      <div class="live-item-head"><strong>${e(referenceLabel(s.shown.reference, s.translation))}</strong><span class="live-how">${s.found.strategies.map(strategy => e(STRATEGY[strategy])).join(' + ')} · ${clock(s.at * 1000)}</span></div>
       <p class="small muted">Search speech: “${e(s.heard)}”</p>
       <blockquote class="find-text">${e(s.shown.parts.map(p => p.text).join(''))}</blockquote>
-      <button type="button" data-find-query="${e(s.shown.reference.replace('–', '-'))}" aria-label="Show verse: suggested ${e(s.shown.reference)}">Show verse</button>
+      <button type="button" data-find-query="${e(s.shown.reference.replace('–', '-'))}" aria-label="Show verse: suggested ${e(referenceLabel(s.shown.reference, s.translation))}">Show verse</button>
     </li>`).join('')}</ol>` : ''}</div>`;
 }
 
@@ -151,6 +153,7 @@ function livePanel(): string {
       · <span id="live-time">${live.phase === 'on' ? clock(Date.now() - live.started) : 'starting'}</span> · audio is never stored</p>
     <button type="button" class="primary" data-action="live-stop">Stop live listening</button></div>
     <p class="small muted" id="live-heard"></p><p class="small" id="live-working"></p>
+    <p class="small muted">Speech does not reliably identify the speaker’s Bible version. Show opens the selected display version; each displayed verse is labelled.</p>
     ${liveList()}${relatedControl()}${relatedList()}</section>`;
   return `<section class="live-panel" aria-labelledby="live-offer-title"><h2 id="live-offer-title" class="small">Live mode</h2>
     <p class="small">Listening to a sermon or Bible study? Live mode lists each verse that is quoted or referenced. ${model

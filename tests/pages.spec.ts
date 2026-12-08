@@ -26,7 +26,7 @@ test('Pages production assets and navigation use the custom-domain root', async 
   await expect(page.locator('.steps [aria-current]')).toContainText('Read');
   await page.getByRole('link', { name: 'Verse Recall home', exact: true }).click();
   expect(new URL(page.url()).pathname).toBe('/');
-  await expect(page.locator('.hero .lead')).toHaveText('Joshua 1:8');
+  await expect(page.locator('.hero .lead')).toHaveText('Joshua 1:8 · KJV');
   const cname = await request.get('/CNAME');
   expect(cname.ok()).toBe(true);
   expect((await cname.text()).trim()).toBe('verserecall.madebyfavor.com');
@@ -73,15 +73,15 @@ test.describe('installable offline app', () => {
     await page.locator('nav [data-nav="find"]').click();
     await page.locator('#find-query').fill('lamp for my feet');
     await page.locator('#find-query').press('Enter');
-    await expect(page.locator('.find-result h3').first()).toHaveText('Psalm 119:105');
+    await expect(page.locator('.find-result h3').first()).toHaveText('Psalm 119:105 · KJV');
     await context.setOffline(true);
     await page.reload().catch(() => undefined);
     await page.locator('nav [data-nav="find"]').click();
     await page.locator('#find-query').fill('John three sixteen');
     await page.locator('#find-query').press('Enter');
-    await expect(page.locator('.find-result h3').first()).toHaveText('John 3:16');
+    await expect(page.locator('.find-result h3').first()).toHaveText('John 3:16 · KJV');
     await page.locator('[data-find-query="lamp for my feet"]').first().click();
-    await expect(page.locator('.find-result h3').first()).toHaveText('Psalm 119:105');
+    await expect(page.locator('.find-result h3').first()).toHaveText('Psalm 119:105 · KJV');
     await expect(page.locator('.find-result blockquote').first()).toContainText('lamp');
     await context.setOffline(false);
   });

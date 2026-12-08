@@ -145,9 +145,13 @@ export function personalPassage(verse: PersonalVerse): Passage {
   };
 }
 export const translationName = (p: Passage): string =>
-  p.personal?.translationLabel ?? (p.translation === 'personal' ? 'Personal verses' : editions[p.translation].short);
+  p.translation === 'personal'
+    ? `${p.personal?.translationLabel.trim() || 'Version unknown'} (personal, unverified)`
+    : editions[p.translation].short;
 export const collectionName = (translation: Translation): string =>
   translation === 'personal' ? 'Personal verses' : editions[translation].short;
+export const referenceLabel = (reference: string, translation: Exclude<Translation, 'personal'>): string =>
+  `${reference} · ${editions[translation].short}`;
 
 export interface ContentProvider {
   list(translation: Translation, filter: Filter): readonly Passage[];

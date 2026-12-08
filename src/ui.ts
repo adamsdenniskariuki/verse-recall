@@ -23,6 +23,7 @@ export interface FindState {
   found: FoundVerse[] | null;
   /** Wording of each result in the chosen translation, in the same order as found. */
   shown: ShownVerse[];
+  shownTranslation: BibleTranslation;
   voice: VoiceState;
   meaning: MeaningState;
   live: LiveState;
@@ -36,7 +37,7 @@ export interface LiveState {
   detections: LiveItem[];
   /** Opt-in suggestions for the latest completed segment, never treated as detections or saved. */
   related: boolean;
-  suggestions: { found: FoundVerse; shown: ShownVerse; heard: string; at: number }[];
+  suggestions: { found: FoundVerse; shown: ShownVerse; translation: BibleTranslation; heard: string; at: number }[];
   relatedStatus: string;
 }
 export interface LiveItem extends Detection { reference: string }

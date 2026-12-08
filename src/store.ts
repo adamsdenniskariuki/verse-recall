@@ -59,10 +59,16 @@ export const STORAGE_KEY = 'wordkeep.prototype.v2';
 export const LEGACY_STORAGE_KEY = 'wordkeep.prototype.v1';
 export const freshState = (): SavedState => ({
   version: 2, personal: [],
-  preferences: { translation: 'webbe', filter: 'both', preset: 'calm', colour: 'system', accent: 'teal', font: 'serif', chosen: [] },
+  preferences: { translation: 'kjv', filter: 'both', preset: 'calm', colour: 'system', accent: 'teal', font: 'serif', chosen: [] },
   progress: {}, run: null,
 });
 export type AppearanceMigration = Partial<Pick<Preferences, 'accent' | 'font'>>;
+/** Only an absent choice inherits the default; saved translations and passage identities are untouched. */
+export function migrateTranslation(state: unknown): boolean {
+  if (!record(state) || !record(state.preferences) || Object.hasOwn(state.preferences, 'translation')) return false;
+  state.preferences.translation = freshState().preferences.translation;
+  return true;
+}
 /**
  * Saves and backups made before `chosen` existed cannot say whether a value was picked or inherited.
  * Values that differ from the previous defaults were explicit choices and are kept. Previous defaults
@@ -167,14 +173,15 @@ export async function loadState(storage: StoragePort): Promise<Loaded> {
     if (current === null) {
       if (!record(parsed) || parsed.version !== 1 || !record(parsed.preferences) ||
           !exactKeys(parsed, ['version', 'preferences', 'progress', 'run']) ||
-          !exactKeys(parsed.preferences, ['translation', 'filter', 'preset', 'colour'])) throw new Error('Unsupported legacy save');
+          !exactKeys(parsed.preferences, ['filter', 'preset', 'colour', ...(Object.hasOwn(parsed.preferences, 'translation') ? ['translation'] : [])])) throw new Error('Unsupported legacy save');
       parsed = { ...parsed, version: 2, personal: [], preferences: { ...parsed.preferences } };
     }
+    const translationChanged = migrateTranslation(parsed);
     const appearance = migratePreferences(parsed);
     await prepareOfficialSelections(parsed);
     if (!validState(parsed) || !await verifyRevisions(parsed.personal)) throw new Error('Unsupported or damaged save');
     const changed = appearance && Object.keys(appearance).length ? appearance : null;
-    return { state: parsed, error: null, migrated: current === null || appearance !== null, appearance: changed };
+    return { state: parsed, error: null, migrated: current === null || appearance !== null || translationChanged, appearance: changed };
   } catch (error) {
     const catalogueProblem = error instanceof Error && /Bible|chapter|edition|verse|selection/i.test(error.message)
       ? ` ${error.message} If the connection failed, restore it and reload before considering replacement.` : '';

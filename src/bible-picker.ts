@@ -1,12 +1,12 @@
 import { loadBibleEdition, resolveBibleSelection, snapshotFor, type BibleBook, type BibleEdition, type BibleSelection, type BibleTranslation } from './bible-catalog';
-import { editions, type Filter, type Passage } from './content';
+import { editions, referenceLabel, type Filter, type Passage } from './content';
 import { escapeHtml as e, options } from './html';
 import { DEFAULT_OPEN_IN, openInLinks, type OpenIn } from './open-in';
 
 export class BiblePicker {
   readonly dialog = document.createElement('dialog');
   private index?: BibleEdition;
-  private translation: BibleTranslation = 'webbe';
+  private translation: BibleTranslation = 'kjv';
   private filter: Filter = 'both';
   private query = '';
   private book = '';
@@ -73,7 +73,7 @@ export class BiblePicker {
   open(translation: string, filter: Filter, target?: { book: string; chapter: number; start: number; end: number }): void {
     if (this.dialog.open) return;
     this.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    this.translation = translation === 'bsb' || translation === 'kjv' ? translation : 'webbe';
+    this.translation = translation === 'webbe' || translation === 'bsb' ? translation : 'kjv';
     this.filter = target ? 'both' : filter;
     this.target = target;
     this.query = '';
@@ -162,7 +162,7 @@ export class BiblePicker {
       const passage = await resolveBibleSelection(selection);
       if (generation !== this.generation) return;
       this.preview = { selection, passage };
-      this.dialog.querySelector('#bible-preview')!.innerHTML = `<h3>${e(passage.reference)}</h3><blockquote class="verse">${e(passage.text)}</blockquote>
+      this.dialog.querySelector('#bible-preview')!.innerHTML = `<h3>${e(referenceLabel(passage.reference, this.translation))}</h3><blockquote class="verse">${e(passage.text)}</blockquote>
         <p class="small">${e(editions[this.translation].name)} · ${e(passage.edition)}</p>
         <p class="small">${e(editions[this.translation].rights)}</p>
         <p><a href="${passage.source}" target="_blank" rel="noreferrer">Official text source ↗</a> · <a href="${editions[this.translation].rightsUrl}" target="_blank" rel="noreferrer">Rights ↗</a></p>${openInLinks(passage.reference, this.openIn())}`;

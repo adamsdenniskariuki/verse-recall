@@ -68,8 +68,8 @@ export const plans: readonly Plan[] = [
 export const planSelection = (v: PlanVerse, translation: BibleTranslation): BibleSelection =>
   ({ snapshot: snapshotFor(translation), translation, book: v.book, chapter: v.chapter, start: v.start, end: v.end });
 export const planVerseKey = (v: PlanVerse, translation: BibleTranslation) => bibleSelectionKey(planSelection(v, translation));
-/** Plans use the chosen Bible; a personal collection falls back to WEB British. */
-export const planTranslation = (translation: string): BibleTranslation => translation === 'bsb' || translation === 'kjv' ? translation : 'webbe';
+/** Plans use the chosen Bible; a personal collection or unset choice uses KJV. */
+export const planTranslation = (translation: string): BibleTranslation => translation === 'webbe' || translation === 'bsb' ? translation : 'kjv';
 
 export interface PlanProgress { total: number; started: number; kept: number; next: number | null }
 /** Started means practised at least once; kept means recalled exactly without help at least once. */

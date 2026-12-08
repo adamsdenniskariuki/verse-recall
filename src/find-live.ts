@@ -85,7 +85,7 @@ async function suggest(segment: string, at: number, mine: number, latest: number
     const found = (await search.search(segment, translation, meaning)).slice(0, 3);
     const shown = await search.show(found, translation);
     if (!current()) return;
-    live.suggestions = found.flatMap((f, i) => shown[i].parts.length ? [{ found: f, shown: shown[i], heard: segment.slice(-200), at }] : []);
+    live.suggestions = found.flatMap((f, i) => shown[i].parts.length ? [{ found: f, shown: shown[i], translation, heard: segment.slice(-200), at }] : []);
     live.relatedStatus = warning || (live.suggestions.length
       ? 'Suggestions for the latest completed speech. These are not detected quotations.'
       : 'No related verses with available text matched the latest completed speech.');

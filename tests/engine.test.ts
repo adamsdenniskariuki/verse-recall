@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createProvider, editions, passages, passageKey, personalPassage, localProvider, type VerseInput } from '../src/content';
+import { createProvider, editions, passages, passageKey, personalPassage, localProvider, translationName, type VerseInput } from '../src/content';
 import { activeIndices, bankCorrect, compareRecall, finish, hint, nextStage, placeToken, shuffled, startRun, words } from '../src/engine';
 import { dueReviews, freshState, LEGACY_STORAGE_KEY, loadState, saveState, STORAGE_KEY, updatePreferences, validState, type StoragePort } from '../src/store';
 import { makePersonal, MAX_JSON_BYTES } from '../src/personal';
@@ -532,8 +532,8 @@ test('official catalogue covers both Testaments with exact source words', async 
   });
 });
 
-test('KJV is opt-in and kept apart from the original WEB British/BSB snapshot', () => {
-  assert.equal(freshState().preferences.translation, 'webbe');
+test('KJV is the default and kept apart from the original WEB British/BSB snapshot', () => {
+  assert.equal(freshState().preferences.translation, 'kjv');
   assert.ok(validBibleSelection(selection('kjv', 'JOH', 3, 16)));
   assert.equal(validBibleSelection({ ...selection('kjv', 'JOH', 3, 16), snapshot: BIBLE_SNAPSHOT }), false);
   assert.equal(validBibleSelection({ ...selection('webbe', 'JOH', 3, 16), snapshot: KJV_SNAPSHOT }), false);
@@ -543,6 +543,48 @@ test('KJV is opt-in and kept apart from the original WEB British/BSB snapshot', 
   assert.ok(validState(state));
   assert.equal(localProvider.list('kjv', 'both').length, 3);
   assert.equal(validState({ ...state, preferences: { ...state.preferences, translation: 'niv' } }), false);
+});
+
+test('translation defaults preserve saved choices, exercises and backup identities', async () => {
+  for (const translation of ['webbe', 'bsb', 'kjv', 'personal'] as const) {
+    const state = updatePreferences(freshState(), { translation });
+    state.run = { ...startRun(p, 'review'), answer: 'Keep my original words' };
+    state.progress[passageKey(p)] = finish(p, state.run, undefined, 100);
+    const storage = memory();
+    assert.equal(saveState(storage, state), null);
+    assert.deepEqual((await loadState(storage)).state, state);
+    const incoming = await parseImport(exportBackup(state));
+    assert.equal(incoming.kind, 'backup');
+    if (incoming.kind === 'backup') assert.deepEqual(incoming.state, state);
+  }
+  const state = freshState();
+  state.run = startRun(p);
+  const { translation: _, ...unset } = state.preferences;
+  const missing = { ...state, preferences: unset };
+  const storage = memory();
+  storage.setItem(STORAGE_KEY, JSON.stringify(missing));
+  const loaded = await loadState(storage);
+  assert.equal(loaded.error, null);
+  assert.equal(loaded.migrated, true);
+  assert.equal(loaded.state.preferences.translation, 'kjv');
+  assert.deepEqual(loaded.state.run, state.run);
+  const imported = await parseImport(JSON.stringify({ format: 'wordkeep-backup', version: 2, exportedAt: new Date(0).toISOString(), state: missing }));
+  if (imported.kind !== 'backup') assert.fail('Expected a backup');
+  assert.equal(imported.state.preferences.translation, 'kjv');
+  assert.deepEqual(imported.state.run, state.run);
+  const legacy = memory();
+  legacy.setItem(LEGACY_STORAGE_KEY, JSON.stringify({ version: 1, preferences: { filter: 'both', preset: 'calm', colour: 'system' }, progress: {}, run: null }));
+  const migrated = await loadState(legacy);
+  assert.equal(migrated.error, null);
+  assert.equal(migrated.state.preferences.translation, 'kjv');
+  storage.setItem(STORAGE_KEY, JSON.stringify({ ...state, preferences: { ...state.preferences, translation: null } }));
+  assert.ok((await loadState(storage)).error, 'an invalid value is not mistaken for an unset choice');
+});
+
+test('personal translation labels remain unverified and never inherit the Bible default', async () => {
+  const verse = await makePersonal({ reference: 'John 3:16', text: 'My own practice text.', translationLabel: 'My notes', edition: 'Original', testament: 'NT' });
+  assert.equal(translationName(personalPassage(verse)), 'My notes (personal, unverified)');
+  assert.equal(translationName({ ...personalPassage(verse), personal: undefined }), 'Version unknown (personal, unverified)');
 });
 
 test('official selections restore and transfer without trusting imported text', async () => {
@@ -646,8 +688,8 @@ test('every memory plan verse resolves in both verified editions with manifest n
   assert.equal(planTranslation('bsb'), 'bsb');
   assert.equal(planTranslation('kjv'), 'kjv');
   assert.equal(planTranslation('webbe'), 'webbe');
-  assert.equal(planTranslation('personal'), 'webbe');
-  assert.equal(planTranslation('web'), 'webbe');
+  assert.equal(planTranslation('personal'), 'kjv');
+  assert.equal(planTranslation('web'), 'kjv');
   const foundations = plans[0];
   const empty = planProgress(foundations, 'webbe', {});
   assert.deepEqual(empty, { total: 10, started: 0, kept: 0, next: 0 });

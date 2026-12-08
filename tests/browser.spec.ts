@@ -109,7 +109,7 @@ test('responsive layouts and accessible targets', async ({ page }) => {
     }
   }
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.locator(`.verse-card [data-start="${passageKey(passages[1])}"]`).click();
+  await page.locator(`.verse-card [data-start="${passageKey(passages.find(p => p.translation === 'kjv' && p.id === 'day-and-night')!)}"]`).click();
   await page.locator('[data-action="next"]').click();
   await solveBank(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -234,7 +234,7 @@ test('personal editor plays and safely revises text', async ({ page }) => {
   await expect(page.locator('#dialog-message')).toContainText('saved on this device');
   await closePreferences(page);
   await expect(page.locator('.verse-card')).toHaveCount(1);
-  await expect(page.locator('.verse-card h3')).toHaveText(reference);
+  await expect(page.locator('.verse-card h3')).toHaveText(`${reference} · Personal <b>notes</b> (personal, unverified)`);
   await expect(page.locator('img')).toHaveCount(0);
   const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), STORAGE_KEY);
   const id = stored.personal[0].id;
@@ -346,12 +346,12 @@ test('default fonts pair serif scripture with a clean interface and honor saved 
   const assertDefault = async () => { await assertFonts(ui, 'Segoe UI'); await assertFonts(scripture, 'Georgia'); };
   const assertAll = async (family: string) => assertFonts(`${ui}, ${scripture}, p, button`, family);
   await assertDefault();
-  await expect(page.locator('.hero .lead')).toHaveText('Joshua 1:8');
+  await expect(page.locator('.hero .lead')).toHaveText('Joshua 1:8 · KJV');
   await preferences(page);
   await page.locator('#personal-panel summary').click();
   await page.locator('#transfer-panel summary').click();
   await assertDefault();
-  await expect(page.locator('.font-preview')).toHaveText('Joshua 1:8');
+  await expect(page.locator('.font-preview')).toHaveText('Joshua 1:8 · KJV');
   await page.locator('#font').selectOption('mono');
   await assertAll('Consolas');
   await page.locator('#font').selectOption('serif');
@@ -657,7 +657,7 @@ test('Bible thought logo adapts without changing accessible branding', async ({ 
     }
     await page.locator('.brand-mark').evaluate(node => node.removeAttribute('style'));
   }
-  await expect(page.locator('.hero .lead')).toHaveText('Joshua 1:8');
+  await expect(page.locator('.hero .lead')).toHaveText('Joshua 1:8 · KJV');
   await page.setViewportSize({ width: 900, height: 560 });
   await page.evaluate(previews => {
     const svg = document.querySelector('.brand-mark svg')!.outerHTML;
@@ -707,7 +707,7 @@ test('Bible picker adds official OT and NT verses and transfers progress', async
   expect(bibleRequests).toEqual([]);
   for (const translation of ['webbe', 'bsb']) {
     await chooseBibleVerse(page, translation, 'Isaiah', '40', '31');
-    await expect(page.locator('#bible-preview h3')).toHaveText('Isaiah 40:31');
+    await expect(page.locator('#bible-preview h3')).toHaveText(`Isaiah 40:31 · ${translation === 'webbe' ? 'WEB British' : 'BSB'}`);
     await expect(page.locator('#bible-preview blockquote')).toContainText(translation === 'webbe' ? 'They will mount up' : 'they will mount up');
     await page.locator('[data-bible-action="add"]').click();
     await expect(page.locator('#bible-status')).toContainText('added to');
@@ -717,7 +717,7 @@ test('Bible picker adds official OT and NT verses and transfers progress', async
     await expect(page.locator('#bible-book')).toBeDisabled();
     await expect(page.locator('#bible-status')).toContainText('No books match');
     await chooseBibleVerse(page, translation, 'John', '3', '16');
-    await expect(page.locator('#bible-preview h3')).toHaveText('John 3:16');
+    await expect(page.locator('#bible-preview h3')).toHaveText(`John 3:16 · ${translation === 'webbe' ? 'WEB British' : 'BSB'}`);
     await expect(page.locator('#bible-preview blockquote')).toContainText(translation === 'webbe' ? 'only born Son' : 'one and only Son');
     await page.locator('[data-bible-action="add"]').click();
     await expect(page.locator('#bible-status')).toContainText('added to');
@@ -726,10 +726,10 @@ test('Bible picker adds official OT and NT verses and transfers progress', async
   const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), STORAGE_KEY);
   expect(saved.official).toHaveLength(4);
   expect(saved.personal).toEqual([]);
-  expect(bibleRequests.filter(url => url.endsWith('/manifest.json'))).toHaveLength(1);
+  expect(bibleRequests.filter(url => url.endsWith('/manifest.json'))).toHaveLength(2);
   expect(bibleRequests.length).toBeLessThan(15);
   await page.reload();
-  const card = page.locator('.verse-card').filter({ has: page.getByRole('heading', { name: 'John 3:16', exact: true }) });
+  const card = page.locator('.verse-card').filter({ has: page.getByRole('heading', { name: 'John 3:16 · BSB', exact: true }) });
   await card.locator('[data-start]').click();
   const text = (await page.locator('blockquote').textContent())!;
   await expect(page.locator('.practice-heading')).toContainText('Official Bible selection');
@@ -765,15 +765,18 @@ test('Bible picker adds official OT and NT verses and transfers progress', async
   } finally { await nextDevice.close(); }
 });
 
-test('KJV is an opt-in third translation with its rights note', async ({ page }) => {
+test('KJV is the default translation with its rights note and visible version labels', async ({ page }) => {
   const bibleRequests: string[] = [];
   page.on('request', request => { if (request.url().includes('/bibles/')) bibleRequests.push(request.url()); });
   await page.goto('./');
-  await expect(page.locator('.verse-card').first()).toContainText('WEB British');
+  await expect(page.locator('.verse-card h3').first()).toHaveText('Psalm 119:11 · KJV');
+  await expect(page.locator('.hero .primary')).toContainText('Psalm 119:11 · KJV');
+  await expect(page.locator('#daily-heading')).toContainText('· KJV');
+  await expect(page.locator('footer')).toContainText('Joshua 1:8 · KJV');
   await page.locator('[data-action="browse-bibles"]').click();
-  await expect(page.locator('#bible-translation')).toHaveValue('webbe');
+  await expect(page.locator('#bible-translation')).toHaveValue('kjv');
   await expect(page.locator('[data-bible-action="add"]')).toBeEnabled();
-  expect(bibleRequests.some(url => url.includes('/kjv1-'))).toBe(false);
+  expect(bibleRequests.some(url => url.includes('/kjv1-'))).toBe(true);
   await chooseBibleVerse(page, 'kjv', 'Psalm', '23', '1');
   await expect(page.locator('#bible-preview blockquote')).toHaveText('The LORD is my shepherd; I shall not want.');
   await expect(page.locator('#bible-preview')).toContainText('In the United Kingdom, rights are vested in the Crown and administered by Cambridge University Press.');
@@ -792,6 +795,58 @@ test('KJV is an opt-in third translation with its rights note', async ({ page })
   await expect(page.locator('#translation')).toHaveValue('kjv');
   await closePreferences(page);
   await expect(page.locator('.verse-card')).toHaveCount(4);
+});
+
+test('saved Bible choices and exercise versions stay intact when the default changes', async ({ page }) => {
+  const seed = freshState();
+  seed.preferences.translation = 'webbe';
+  seed.run = startRun(passages[0]);
+  await page.addInitScript(({ key, state }) => {
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(state));
+  }, { key: STORAGE_KEY, state: seed });
+  await page.goto('./');
+  await expect(page.locator('.practice-heading')).toContainText('Psalm 119:11 · WEB British');
+  await expect(page.locator('blockquote.verse')).toHaveText(passages[0].text);
+  await preferences(page);
+  await expect(page.locator('#translation')).toHaveValue('webbe');
+  await page.locator('#translation').selectOption('bsb');
+  await closePreferences(page);
+  await expect(page.locator('.practice-heading')).toContainText('Psalm 119:11 · WEB British');
+  await expect(page.locator('blockquote.verse')).toHaveText(passages[0].text);
+  await page.locator('nav [data-nav="library"]').click();
+  await expect(page.locator('.verse-card h3').first()).toHaveText('Psalm 119:11 · BSB');
+  await page.reload();
+  await preferences(page);
+  await expect(page.locator('#translation')).toHaveValue('bsb');
+  await closePreferences(page);
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), STORAGE_KEY);
+  expect(saved.run.key).toBe(seed.run.key);
+});
+
+test('search labels and add actions follow displayed wording during a slow version switch', async ({ page }) => {
+  const seed = freshState();
+  seed.preferences.translation = 'bsb';
+  await page.addInitScript(({ key, state }) => localStorage.setItem(key, JSON.stringify(state)), { key: STORAGE_KEY, state: seed });
+  await openFind(page);
+  await page.locator('#find-query').fill('John 3:16');
+  await page.locator('#find-query').press('Enter');
+  const result = page.locator('.find-result').first();
+  await expect(result.locator('h3')).toHaveText('John 3:16 · BSB');
+  await expect(result.locator('blockquote')).toContainText('one and only Son');
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  let requested!: () => void;
+  const started = new Promise<void>(resolve => { requested = resolve; });
+  await page.route('**/kjv/JOH-3.json', async route => { requested(); await waiting; await route.continue(); });
+  await page.locator('[data-find-translation="kjv"]').click();
+  await started;
+  await expect(result.locator('h3')).toHaveText('John 3:16 · BSB');
+  await result.locator('[data-find-add]').click();
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), STORAGE_KEY);
+  expect(saved.official[0].translation).toBe('bsb');
+  release();
+  await expect(result.locator('h3')).toHaveText('John 3:16 · KJV');
+  await expect(result.locator('blockquote')).toContainText('only begotten Son');
 });
 
 test('open in links show the same reference on Bible Gateway', async ({ page }) => {
@@ -839,7 +894,7 @@ test('Bible picker shows loading errors and rejects oversized ranges', async ({ 
   await expect(page.locator('[data-bible-action="add"]')).toBeDisabled();
   await page.locator('#bible-end').selectOption('2');
   await expect(page.locator('[data-bible-action="add"]')).toBeEnabled();
-  await expect(page.locator('#bible-preview h3')).toHaveText('Genesis 1:1–2');
+  await expect(page.locator('#bible-preview h3')).toHaveText('Genesis 1:1–2 · KJV');
   for (const width of [360, 768, 1440]) {
     await page.setViewportSize({ width, height: width === 360 ? 800 : 900 });
     expect(await page.locator('#bible-picker').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
@@ -867,7 +922,7 @@ test('memory plans load verified verses on demand and track plan progress', asyn
   await page.locator('main .primary').click();
   await expect(page.locator('.practice-heading')).toContainText('John 3:16');
   await expect(page.locator('.practice-heading')).toContainText('Official Bible selection');
-  await expect(page.locator('blockquote')).toContainText('only born Son');
+  await expect(page.locator('blockquote')).toContainText('only begotten Son');
   const text = (await page.locator('blockquote').textContent())!;
   await page.locator('[data-action="next"]').click();
   await solveBank(page);
@@ -886,7 +941,7 @@ test('memory plans load verified verses on demand and track plan progress', asyn
   await expect(page.locator('main .primary')).toContainText('Continue with Romans 3:23');
   const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), STORAGE_KEY);
   expect(saved.official).toHaveLength(1);
-  expect(saved.official[0]).toMatchObject({ translation: 'webbe', book: 'JOH', chapter: 3, start: 16, end: 16 });
+  expect(saved.official[0]).toMatchObject({ translation: 'kjv', book: 'JOH', chapter: 3, start: 16, end: 16 });
   await page.locator('.plan-verses [data-plan-verse="0"]').click();
   await expect(page.locator('.practice-heading')).toContainText('John 3:16');
   expect((await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), STORAGE_KEY)).official).toHaveLength(1);
@@ -1089,7 +1144,7 @@ test('find a verse by phrase, typo or spoken reference and act on the results', 
   await page.locator('#find-query').fill('lamp for my feet');
   await page.locator('#find-query').press('Enter');
   const first = page.locator('.find-result').first();
-  await expect(first.locator('h3')).toHaveText('Psalm 119:105');
+  await expect(first.locator('h3')).toHaveText('Psalm 119:105 · KJV');
   await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105');
   await expect(first.locator('mark')).toContainText(['lamp', 'feet']);
   await expect(first.locator('.find-score')).toContainText('Keywords');
@@ -1111,9 +1166,9 @@ test('find a verse by phrase, typo or spoken reference and act on the results', 
 
   await page.locator('#find-query').fill('lamp unto my feat');
   await page.locator('#find-query').press('Enter');
-  await expect(first.locator('h3')).toHaveText('Psalm 119:105');
+  await expect(first.locator('h3')).toHaveText('Psalm 119:105 · KJV');
   await page.locator('[data-find-query="John three sixteen"]').first().click();
-  await expect(first.locator('h3')).toHaveText('John 3:16');
+  await expect(first.locator('h3')).toHaveText('John 3:16 · KJV');
   await expect(first.locator('.find-score')).toContainText('Reference');
   await expect(page.locator('#find-query')).toHaveValue('John three sixteen');
 
@@ -1208,13 +1263,13 @@ test('find a verse by voice with the browser speech service', async ({ page }) =
   await expect(page.locator('.find-result')).toHaveCount(0);
   await recognition(page, "window.__recognition.say('John three sixteen', true)");
   await mic.click();
-  await expect(page.locator('#find-status')).toContainText('Best match: John 3:16.');
+  await expect(page.locator('#find-status')).toContainText('Best match: John 3:16 · KJV.');
   await expect(page.locator('#find-query')).toBeFocused();
   await expect(page.locator('.voice-live')).toHaveCount(0);
-  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('John 3:16');
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('John 3:16 · KJV');
   await page.locator('#find-query').fill('Romans 8:28');
   await page.locator('#find-query').press('Enter');
-  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Romans 8:28');
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Romans 8:28 · KJV');
 
   await page.locator('#find-query').fill('kept');
   await mic.click();
@@ -1284,7 +1339,7 @@ test('a newer search wins over a slow spoken search and stale searches are not s
   const waiting = new Promise<void>(resolve => { release = resolve; });
   let requested!: () => void;
   const started = new Promise<void>(resolve => { requested = resolve; });
-  await page.route('**/webbe/JOH-3.json', async route => { requested(); await waiting; await route.continue(); });
+  await page.route('**/kjv/JOH-3.json', async route => { requested(); await waiting; await route.continue(); });
   await openFind(page);
   await page.locator('[data-action="find-voice"]').click();
   await expect(page.locator('[data-action="find-voice"]')).toHaveAccessibleName('Stop listening');
@@ -1292,10 +1347,10 @@ test('a newer search wins over a slow spoken search and stale searches are not s
   await started;
   await page.locator('#find-query').fill('Romans 8:28');
   await page.locator('#find-query').press('Enter');
-  await expect(page.locator('#find-status')).toContainText('Best match: Romans 8:28.');
+  await expect(page.locator('#find-status')).toContainText('Best match: Romans 8:28 · KJV.');
   release();
   await page.waitForLoadState('networkidle');
-  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Romans 8:28');
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Romans 8:28 · KJV');
   await expect(page.locator('#find-query')).toHaveValue('Romans 8:28');
   await expect(page.locator('.find-history')).not.toContainText('John three sixteen');
 });
@@ -1338,18 +1393,18 @@ test.describe('private voice', () => {
     // Warm verified search content; the dev server has no offline service worker.
     await page.locator('#find-query').fill('a lamp unto my feet');
     await page.locator('#find-query').press('Enter');
-    await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105.');
+    await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105 · KJV.');
     await context.setOffline(true);
     await mic.click();
     await expect(page.locator('#find-status')).toContainText('Recording on this device');
     await expect(page.locator('.voice-live')).toContainText('Recording on this device · audio is never saved');
     await page.waitForTimeout(600);
     await mic.click();
-    await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105.');
+    await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105 · KJV.');
     await expect(page.locator('#find-query')).toHaveValue('a lamp unto my feet');
     expect(network).toEqual([]);
     await context.setOffline(false);
-    await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Psalm 119:105');
+    await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Psalm 119:105 · KJV');
 
     await page.locator('[data-action="voice-remove"]').click();
     await expect(page.locator('#find-status')).toHaveText('Private voice was removed from this device.');
@@ -1464,9 +1519,9 @@ test('meaning search downloads only after consent, ranks paraphrases and can be 
 
   await page.locator('#find-query').press('Enter');
   const best = page.locator('.find-result').first();
-  await expect(best.locator('h3')).toHaveText('Psalm 119:105');
+  await expect(best.locator('h3')).toHaveText('Psalm 119:105 · KJV');
   await expect(best.locator('.find-score')).toContainText('Meaning');
-  await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105.');
+  await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105 · KJV.');
   await page.locator('.find-help summary').click();
   await expect(page.locator('.find-diagram')).toContainText('Meaning (optional download)');
 
@@ -1547,8 +1602,9 @@ test('topics can be browsed or asked for and keep their curated order', async ({
   await expect(page.locator('.find-topics .chip')).toHaveCount(29);
   await page.locator('.find-topics [data-find-query="verses about anxiety and worry"]').click();
   await expect(page.locator('#find-query')).toHaveValue('verses about anxiety and worry');
-  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Philippians 4:6–7');
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Philippians 4:6–7 · KJV');
   await expect(page.locator('.find-result').first()).toContainText('Topic');
+  await expect(page.locator('.find-topics')).toHaveAttribute('open', '');
   expect(await page.locator('.find-result').count()).toBeGreaterThan(6);
   await page.locator('#find-query').fill('verses for when I am afraid');
   await page.locator('#find-query').press('Enter');
@@ -1617,7 +1673,7 @@ test('live suggestions use downloaded meaning search without treating related ve
   await expect(suggestions).toContainText('Psalm 119:105');
   await expect(suggestions).toContainText('Meaning (related idea)');
   await expect(page.locator('#live-list')).not.toContainText('Psalm 119:105');
-  await expect(page.locator('#find-status')).toContainText('Best match: John 3:16.');
+  await expect(page.locator('#find-status')).toContainText('Best match: John 3:16 · KJV.');
   await expect(page.locator('.find-result').filter({ hasText: 'Psalm 119:105' })).toHaveCount(0);
   await expect(page.locator('.find-history')).not.toContainText('arrogance comes before a downfall');
   await page.locator('[data-action="live-stop"]').click();
@@ -1662,7 +1718,7 @@ test('meaning failures are visible while keyword search and live citations keep 
   await page.locator('#find-query').press('Enter');
   await expect(page.locator('#find-status')).toContainText('Meaning search is unavailable');
   await expect(page.locator('#find-status')).toHaveClass(/error/);
-  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Psalm 119:105');
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Psalm 119:105 · KJV');
   await page.locator('[data-action="live-related"]').click();
   await page.locator('[data-action="live-start"]').click();
   await page.locator('[data-action="live-agree"]').click();
@@ -1727,7 +1783,7 @@ test('live mode lists verses quoted or referenced while listening', async ({ pag
   await expect(page.locator('#live-list li')).toHaveCount(3);
   await page.locator('[data-live-show="1"]').click();
   await expect(page.locator('#find-query')).toHaveValue('Romans 8:28');
-  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Romans 8:28');
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Romans 8:28 · KJV');
   await page.locator('[data-action="live-clear"]').click();
   await expect(page.locator('#live-list')).toHaveCount(0);
   await expect(page.locator('#find-status')).toHaveText('The list of heard verses was cleared.');

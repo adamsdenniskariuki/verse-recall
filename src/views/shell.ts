@@ -1,6 +1,8 @@
 import brandMark from '../assets/verse-recall-mark.svg?raw';
 import { escapeHtml as e } from '../html';
 import { dueReviews } from '../store';
+import { referenceLabel } from '../content';
+import { planTranslation } from '../plans';
 import { accents, fonts } from '../theme';
 import { NAV, ui, type View } from '../ui';
 
@@ -45,5 +47,5 @@ export function tour(): string {
     <div class="tour-actions"><button class="tour-next" data-action="tour">Take the tour</button><button class="text-button" data-action="tour-end">Not now</button></div></aside>`;
 }
 
-export const footer = () => `<footer><div><strong>Verse Recall</strong><span>BY MADE BY FAVOR</span></div><p>Joshua 1:8</p>
+export const footer = () => `<footer><div><strong>Verse Recall</strong><span>BY MADE BY FAVOR</span></div><p>${e(referenceLabel('Joshua 1:8', planTranslation(ui.state.preferences.translation)))}</p>
   <p class="small">Private by design · No account · No tracking</p><div id="save-status" aria-live="polite"></div></footer>`;

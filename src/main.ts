@@ -1,5 +1,5 @@
 import './styles/index.css';
-import { collectionName } from './content';
+import { collectionName, referenceLabel } from './content';
 import { DEFAULT_OPEN_IN } from './open-in';
 import { activeIndices, bankCorrect, finish, hint, letterHint, nextStage, normalizeWord, placeToken, startRun, type Run } from './engine';
 import { choose, LEGACY_STORAGE_KEY, loadState, rememberSearch, saveState, STORAGE_KEY, type StoragePort } from './store';
@@ -47,7 +47,7 @@ Object.assign(ui, {
   tour: null,
   reward: null,
   tourInvite: !tourSeen && !loaded.state.run && Object.keys(loaded.state.progress).length === 0,
-  find: { query: '', translation: planTranslation(loaded.state.preferences.translation), busy: false, status: null, found: null, shown: [], voice: { phase: 'idle', progress: 0, downloaded: null }, meaning: { phase: 'idle', progress: 0, downloaded: null },
+  find: { query: '', translation: planTranslation(loaded.state.preferences.translation), shownTranslation: planTranslation(loaded.state.preferences.translation), busy: false, status: null, found: null, shown: [], voice: { phase: 'idle', progress: 0, downloaded: null }, meaning: { phase: 'idle', progress: 0, downloaded: null },
     live: { phase: 'off', started: 0, detections: [], related: false, suggestions: [], relatedStatus: '' } },
 });
 const media = matchMedia('(prefers-color-scheme: dark)');
@@ -124,7 +124,9 @@ function renderKeepingFocus(): void {
   const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const attr = active && [...active.attributes].find(a => a.name.startsWith('data-find') || a.name === 'data-action');
   const selector = active?.id ? `#${CSS.escape(active.id)}` : attr ? `[${attr.name}="${CSS.escape(attr.value)}"]` : null;
+  const disclosures = [...document.querySelectorAll<HTMLDetailsElement>('.find-topics, .find-help')].map(node => node.open);
   render();
+  document.querySelectorAll<HTMLDetailsElement>('.find-topics, .find-help').forEach((node, i) => { node.open = disclosures[i] ?? false; });
   if (selector) document.querySelector<HTMLElement>(selector)?.focus();
 }
 
@@ -176,11 +178,12 @@ async function runSearch(query: string): Promise<void> {
     const shown = await runtime.show(found, translation);
     if (mine !== searchRun) return;
     ui.find.shown = shown;
+    ui.find.shownTranslation = translation;
     ui.find.found = found;
     ui.state.searches = rememberSearch(ui.state.searches, q);
     persist();
     ui.find.busy = false;
-    const message = found.length ? `${plural(found.length, 'verse')} found. Best match: ${shown[0].reference}.` : `No verses matched “${q}”.`;
+    const message = found.length ? `${plural(found.length, 'verse')} found. Best match: ${referenceLabel(shown[0].reference, translation)}.` : `No verses matched “${q}”.`;
     findStatus(warning ? `${warning} ${message}` : message, Boolean(warning));
   } catch (error) {
     if (mine !== searchRun) return;
@@ -192,7 +195,7 @@ function foundSelection(index: number): { selection: BibleSelection; reference: 
   const f = ui.find.found?.[index];
   const shown = ui.find.shown[index];
   if (!f || !shown) return null;
-  const translation = ui.find.translation;
+  const translation = ui.find.shownTranslation;
   return { selection: { snapshot: snapshotFor(translation), translation, book: f.book, chapter: f.chapter, start: f.verse, end: f.end ?? f.verse }, reference: shown.reference };
 }
 const shownText = (index: number) => ui.find.shown[index]?.parts.map(p => p.text).join('') ?? '';
@@ -210,10 +213,12 @@ async function findAction(button: HTMLElement): Promise<void> {
     const name = TRANSLATION_NAMES[ui.find.translation];
     if (!ui.find.found?.length) return findStatus(`Results will show in the ${name}.`);
     const mine = ++searchRun;
+    const translation = ui.find.translation;
     try {
-      const shown = await (await findRuntime()).show(ui.find.found, ui.find.translation);
+      const shown = await (await findRuntime()).show(ui.find.found, translation);
       if (mine !== searchRun) return;
       ui.find.shown = shown;
+      ui.find.shownTranslation = translation;
       findStatus(`Showing results in the ${name}.`);
     } catch (error) { if (mine === searchRun) findStatus(failure(error, 'This translation could not be loaded.'), true); }
     return;
@@ -231,7 +236,8 @@ async function findAction(button: HTMLElement): Promise<void> {
     try {
       const added = addOfficial(selection);
       if (added) persist();
-      findStatus(added ? `${reference} added to your library. Practise it any time from Library.` : `${reference} is already in your library.`);
+      const label = referenceLabel(reference, selection.translation);
+      findStatus(added ? `${label} added to your library. Practise it any time from Library.` : `${label} is already in your library.`);
     } catch (error) { findStatus(failure(error, 'This passage could not be added.'), true); }
     return;
   }
@@ -239,7 +245,7 @@ async function findAction(button: HTMLElement): Promise<void> {
   if (data.findCopy !== undefined) {
     try {
       await navigator.clipboard.writeText(text);
-      findStatus(`${reference} copied.`);
+      findStatus(`${referenceLabel(reference, selection.translation)} copied.`);
     } catch { findStatus('Copying is not available in this browser. Select the verse text to copy it instead.', true); }
     return;
   }
@@ -274,6 +280,7 @@ function addOfficial(selection: BibleSelection): boolean {
 }
 /** Loads a verified Bible selection on demand, keeps it in the library and starts practice. */
 async function practiseSelection(selection: BibleSelection, reference: string): Promise<void> {
+  reference = referenceLabel(reference, selection.translation);
   const key = bibleSelectionKey(selection);
   if (!provider().get(key)) {
     ui.loading = { message: `Opening ${reference}…`, error: false };
@@ -356,11 +363,11 @@ const preferencesDialog = new PreferencesDialog({
   protectedSave: () => ui.protectSave,
 });
 const biblePicker = new BiblePicker((selection, passage) => {
-  if (!addOfficial(selection)) return `${passage.reference} is already in your library. Progress is unchanged.`;
+  if (!addOfficial(selection)) return `${referenceLabel(passage.reference, selection.translation)} is already in your library. Progress is unchanged.`;
   ui.state.preferences = { ...ui.state.preferences, translation: selection.translation, filter: 'both' };
   persist();
   render();
-  return ui.saveError ?? `${passage.reference} added to the ${collectionName(selection.translation)} library. Your current exercise is unchanged.`;
+  return ui.saveError ?? `${referenceLabel(passage.reference, selection.translation)} added to the ${collectionName(selection.translation)} library. Your current exercise is unchanged.`;
 }, () => ui.state.preferences.openIn ?? DEFAULT_OPEN_IN);
 
 app.addEventListener('click', event => {

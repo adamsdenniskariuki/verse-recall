@@ -10,11 +10,11 @@ export function source(p: Passage): string {
   if (p.catalogue && p.translation !== 'personal') return `<details class="source"><summary>Official edition, source & rights</summary>
     <p><strong>${e(editions[p.translation].name)}</strong></p><p>${e(p.edition)}</p>
     <p>${e(editions[p.translation].attribution)}</p><p>${e(editions[p.translation].rights)}</p>
-    <p>Source-validated Bible selection. Exact reference: ${e(p.reference)}. Schema: ${e(p.mapping.scheme)}.</p>
+    <p>Source-validated Bible selection. Exact reference: ${e(label(p))}. Schema: ${e(p.mapping.scheme)}.</p>
     <p><a href="${p.source}" target="_blank" rel="noreferrer">Official text source ↗</a> · <a href="${editions[p.translation].rightsUrl}" target="_blank" rel="noreferrer">Rights ↗</a></p></details>`;
   if (p.translation === 'personal') return `<details class="source"><summary>Personal text & rights</summary>
     <p><strong>Personal passage · not independently verified</strong></p><p>${e(translationName(p))} · ${e(p.edition)}</p>
-    <p>Reference supplied by you: ${e(p.reference)}. No official numbering equivalence is asserted.</p>
+    <p>Reference supplied by you: ${e(label(p))}. No official numbering equivalence is asserted.</p>
     <p>Stored locally; no source was fetched. Adding or importing text does not grant copyright or redistribution permission. Keep private backups secure and respect the source's terms.</p></details>`;
   const edition = editions[p.translation];
   return `<details class="source"><summary>Translation, source & rights</summary><p><strong>${edition.name}</strong></p><p>${e(edition.description)}</p>
@@ -64,7 +64,7 @@ export function practice(): string | null {
   if (run.stage === 'results') return results(p, run);
   return `<section class="practice"><div class="practice-top"><button class="text-button" data-nav="today">← Save & return</button><span class="pill">${run.mode === 'review' ? 'REVIEW · ' : ''}${e(translationName(p))}</span></div>
     <ol class="steps" aria-label="Learning stages">${stages.map((stage, i) => `<li ${run.stage === stage ? 'aria-current="step"' : ''}><span>${i + 1}</span>${stage[0].toUpperCase() + stage.slice(1)}</li>`).join('')}</ol>
-    <div class="practice-heading"><p class="eyebrow">${e(p.reference)} · ${e(p.title)}</p><h1 id="page-title" tabindex="-1">${titles[run.stage]}</h1><p class="small">${run.stage === 'read' ? p.personal ? 'Personal original text, not independently verified. There is no timer.' : 'Official source text. Take your time; there is no timer.' : 'Learning exercise · Source wording is preserved separately.'}</p></div>
+    <div class="practice-heading"><p class="eyebrow">${e(label(p))} · ${e(p.title)}</p><h1 id="page-title" tabindex="-1">${titles[run.stage]}</h1><p class="small">${run.stage === 'read' ? p.personal ? 'Personal original text, not independently verified. There is no timer.' : 'Official source text. Take your time; there is no timer.' : 'Learning exercise · Source wording is preserved separately.'}</p></div>
     <div class="practice-card">
       ${run.stage === 'read' ? `<blockquote class="verse">${e(p.text)}</blockquote><p class="verse-citation">${e(p.reference)} · ${e(translationName(p))}</p>${p.personal ? '' : openInLinks(p.reference, ui.state.preferences.openIn)}<div class="actions"><button class="primary" data-action="next">I’m ready to practise →</button>${listenButton()}</div>`
         : run.stage === 'recall' ? `<label class="recall-label" for="answer">Write the verse from memory</label><p id="recall-help" class="small">No word bank. Capitalisation, spacing, curly apostrophes and sentence punctuation are not scored. Words and their order matter.</p>

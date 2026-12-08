@@ -1,4 +1,5 @@
-import { editions } from './content';
+import { editions, referenceLabel } from './content';
+import { planTranslation } from './plans';
 import { escapeHtml as e, options } from './html';
 import { makePersonal, MAX_JSON_BYTES } from './personal';
 import { confirmImport, defaultMergeOptions, exportBackup, parseImport, planImport, verseTemplate, type ImportPayload, type ImportPlan } from './transfer';
@@ -91,6 +92,7 @@ export class PreferencesDialog {
       if (input instanceof HTMLSelectElement && input.hasAttribute('data-preference')) {
         const key = input.id as keyof Preferences;
         this.host.changePreferences({ [key]: input.value });
+        if (key === 'translation') this.dialog.querySelector('.font-preview')!.textContent = referenceLabel('Joshua 1:8', planTranslation(input.value));
         this.clearPreview(this.plan ? 'Preference updated. The import preview was cleared; preview the file again.' : 'Preferences saved on this device.');
         if (this.host.saveProblem()) this.message(this.host.saveProblem()!, true);
       } else if (input instanceof HTMLSelectElement && input.id === 'edit-verse') {
@@ -134,7 +136,7 @@ export class PreferencesDialog {
         <label>Open in (Bible Gateway)<select id="openIn" data-preference>${options(p.openIn ?? DEFAULT_OPEN_IN, OPEN_IN.map(v => [v, `${v} · ${OPEN_IN_NAMES[v]}`]))}</select></label>
         <label>Voice input<select id="voice" data-preference>${options(p.voice ?? 'browser', [['browser', 'Browser speech service'],
           ['tiny', `Private on this device · Standard (${megabytes(downloadBytes('tiny'))})`], ['base', `Private on this device · More accurate (${megabytes(downloadBytes('base'))})`]])}</select></label>
-      </div><p class="font-preview verse">Joshua 1:8</p>
+      </div><p class="font-preview verse">${e(referenceLabel('Joshua 1:8', planTranslation(p.translation)))}</p>
       <p class="small">Calm: soft surfaces. Study: crisp structure. Focus: larger verse text. Classic pairs a serif for Scripture with a clean interface font; Readable uses wider spacing and simple letterforms. System colour follows your device. Open in links show the same reference on Bible Gateway in a new tab; Verse Recall never stores that text. Voice input: the browser speech service may send your audio to its provider (in Chrome, to Google); private voice runs Whisper on this device after a one-time download and never uploads audio. These choices do not reset your exercise or reviews.</p></section>
       <details id="personal-panel"><summary>Personal verses <span class="small">· ${state.personal.length}/100</span></summary>
         <p class="small">Your own text, kept privately on this device. Not independently verified. Enter only text you are permitted to use; import does not grant redistribution rights.</p>
@@ -149,7 +151,7 @@ export class PreferencesDialog {
         <button type="submit" class="primary">Preview verse</button></form>
       </details>
       <details id="translations-panel"><summary>About the translations</summary>
-        <p class="small">Only public-domain or CC0 texts are bundled. Your chosen collection never changes on its own; KJV is opt-in.</p>
+        <p class="small">KJV is the default for new or unset collections. Existing saved choices are kept. KJV is public domain in most countries, with a separate UK rights notice below; WEB British and BSB are also available.</p>
         <dl class="translation-list">${Object.values(editions).map(t => `<dt>${e(t.name)} (${e(t.short)})</dt><dd><p class="small">${e(t.description)}</p><p class="small">${e(t.rights)}</p><p class="small"><a href="${e(t.rightsUrl)}" target="_blank" rel="noopener noreferrer">Rights ↗</a></p></dd>`).join('')}</dl>
       </details>
       <details id="transfer-panel"><summary>Import, export & device transfer</summary>
