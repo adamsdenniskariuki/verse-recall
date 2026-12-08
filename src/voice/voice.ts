@@ -5,6 +5,8 @@ import type { VoiceReply, VoiceRequest } from './whisper.worker';
 
 export interface Listening { stop(): void; cancel(): void }
 export interface VoiceHooks {
+  /** Local microphone samples for an optional visualizer; null when unavailable. Returns its cleanup. */
+  audio?(stream: MediaStream | null): () => void;
   /** The words heard so far, while still listening. */
   interim(text: string): void;
   /** The finished transcript. Empty when nothing was heard. */
@@ -22,6 +24,7 @@ interface Recognition extends EventTarget {
   onresult: ((event: { resultIndex?: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
+  onstart: (() => void) | null;
 }
 type RecognitionConstructor = new () => Recognition;
 const speechApi = () => {
@@ -33,6 +36,38 @@ export const privateVoiceSupported = () => Boolean(navigator.mediaDevices?.getUs
   typeof Worker === 'function' && typeof WebAssembly === 'object' && 'caches' in window;
 
 const BLOCKED = 'Microphone access is blocked. Allow the microphone for this site in your browser settings, or type instead.';
+
+/** Web Speech exposes no microphone stream. Sample locally only after its listening/permission event. */
+function browserAudio(audio: VoiceHooks['audio']): { start(): void; release(): void } {
+  let released = false;
+  let requested = false;
+  let stream: MediaStream | null = null;
+  let clear: (() => void) | undefined;
+  return {
+    start: () => {
+      if (!audio || requested || released) return;
+      requested = true;
+      void (async () => {
+        try {
+          const captured = await microphone();
+          if (released) { captured.getTracks().forEach(track => track.stop()); return; }
+          stream = captured;
+          clear = audio(stream);
+        } catch {
+          if (!released) clear = audio(null);
+        }
+      })();
+    },
+    release: () => {
+      released = true;
+      clear?.();
+      clear = undefined;
+      stream?.getTracks().forEach(track => track.stop());
+      stream = null;
+    },
+  };
+}
+
 export function speechError(code: string): string {
   switch (code) {
     case 'not-allowed': case 'service-not-allowed': case 'NotAllowedError': case 'SecurityError': return BLOCKED;
@@ -56,6 +91,8 @@ export function listenWithBrowser(hooks: VoiceHooks): Listening {
   recognition.maxAlternatives = 1;
   let heard = '';
   let finished = false;
+  const audio = browserAudio(hooks.audio);
+  recognition.onstart = () => { if (!finished) audio.start(); };
   recognition.onresult = event => {
     if (finished) return;
     const results = Array.from(event.results);
@@ -65,17 +102,23 @@ export function listenWithBrowser(hooks: VoiceHooks): Listening {
   recognition.onerror = event => {
     if (finished) return;
     finished = true;
+    audio.release();
     if (event.error === 'aborted') return;
     hooks.error(speechError(event.error));
   };
   recognition.onend = () => {
     if (finished) return;
     finished = true;
+    audio.release();
     hooks.final(heard);
   };
-  recognition.start();
+  try { recognition.start(); }
+  catch (error) { audio.release(); throw error; }
   hooks.phase('listening');
-  return { stop: () => recognition.stop(), cancel: () => { finished = true; recognition.abort(); } };
+  return {
+    stop: () => { audio.release(); recognition.stop(); },
+    cancel: () => { finished = true; audio.release(); recognition.abort(); },
+  };
 }
 
 let worker: Worker | null = null;
@@ -148,11 +191,20 @@ async function microphone(): Promise<MediaStream> {
 /** Private voice: records until stopped (or 30 seconds), then transcribes on this device. */
 export async function listenPrivately(model: PrivateModel, hooks: VoiceHooks): Promise<Listening> {
   const stream = await microphone();
-  const recorder = new MediaRecorder(stream);
+  let recorder: MediaRecorder;
+  try { recorder = new MediaRecorder(stream); }
+  catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
+  const clearAudio = hooks.audio?.(stream);
   let chunks: Blob[] = [];
   let cancelled = false;
-  const release = () => { clearTimeout(limit); stream.getTracks().forEach(track => track.stop()); };
-  const limit = setTimeout(() => { if (recorder.state === 'recording') recorder.stop(); }, MAX_RECORDING_MS);
+  const release = () => { clearTimeout(limit); clearAudio?.(); stream.getTracks().forEach(track => track.stop()); };
+  const stop = () => { if (recorder.state === 'recording') recorder.stop(); release(); };
+  const limit = setTimeout(stop, MAX_RECORDING_MS);
+  recorder.addEventListener('error', () => {
+    cancelled = true;
+    release();
+    hooks.error('Microphone recording failed. Please try again, or type instead.');
+  });
   recorder.addEventListener('dataavailable', event => { if (event.data.size) chunks.push(event.data); });
   recorder.addEventListener('stop', async () => {
     release();
@@ -169,17 +221,19 @@ export async function listenPrivately(model: PrivateModel, hooks: VoiceHooks): P
       hooks.error(error instanceof Error ? error.message : 'Private voice could not understand the recording. Please try again.');
     }
   });
-  recorder.start();
+  try { recorder.start(); }
+  catch (error) { release(); throw error; }
   hooks.phase('listening');
   return {
-    stop: () => { if (recorder.state === 'recording') recorder.stop(); },
-    cancel: () => { cancelled = true; if (recorder.state === 'recording') recorder.stop(); else release(); },
+    stop,
+    cancel: () => { cancelled = true; stop(); },
   };
 }
 
 
 /** Live listening: finished pieces of transcript arrive one at a time, for as long as it runs. */
 export interface LiveHooks {
+  audio?: VoiceHooks['audio'];
   /** A finished piece of transcript. */
   text(segment: string): void;
   /** Words heard so far that are not finished yet (browser engine only). */
@@ -199,10 +253,12 @@ export function liveWithBrowser(hooks: LiveHooks): Listening {
   if (!Api) throw new Error('This browser has no speech service. Choose private voice in Settings, or type instead.');
   let recognition: Recognition;
   let stopped = false;
+  const audio = browserAudio(hooks.audio);
   const restarts: number[] = [];
   const begin = () => {
     const r = new Api();
     recognition = r;
+    r.onstart = () => { if (!stopped) audio.start(); };
     r.lang = 'en-GB';
     r.interimResults = true;
     r.continuous = true;
@@ -220,25 +276,34 @@ export function liveWithBrowser(hooks: LiveHooks): Listening {
     r.onerror = event => {
       if (stopped || event.error === 'no-speech' || event.error === 'aborted') return;
       stopped = true;
+      audio.release();
       hooks.error(speechError(event.error));
     };
     r.onend = () => {
-      if (stopped) return hooks.ended();
+      if (stopped) { audio.release(); return hooks.ended(); }
       const now = Date.now();
       restarts.push(now);
       while (restarts.length && now - restarts[0] > 1_000) restarts.shift();
       if (restarts.length >= 3) {
         stopped = true;
+        audio.release();
         hooks.error('The browser speech service keeps stopping. Live listening has ended; please try again.');
         return hooks.ended();
       }
-      begin();
+      try { begin(); }
+      catch (error) {
+        stopped = true;
+        audio.release();
+        hooks.error(error instanceof Error ? error.message : 'The browser speech service could not restart.');
+        hooks.ended();
+      }
     };
     r.start();
   };
-  begin();
-  const end = () => { if (stopped) return; stopped = true; recognition.stop(); };
-  return { stop: end, cancel: () => { stopped = true; recognition.abort(); } };
+  try { begin(); }
+  catch (error) { audio.release(); throw error; }
+  const end = () => { if (stopped) return; stopped = true; audio.release(); recognition.stop(); };
+  return { stop: end, cancel: () => { stopped = true; audio.release(); recognition.abort(); } };
 }
 
 /** Whisper hears silence as captions such as "[BLANK_AUDIO]" or "(music)"; those are not speech. */
@@ -250,12 +315,20 @@ const spoken = (text: string) => text.replace(/\[[^\]]*\]|\([^)]*\)/gu, ' ').rep
  */
 export async function livePrivately(model: PrivateModel, hooks: LiveHooks, chunkMs = LIVE_CHUNK_MS): Promise<Listening> {
   const stream = await microphone();
+  const clearAudio = hooks.audio?.(stream);
   let stopped = false;
   let cancelled = false;
   let recorder: MediaRecorder | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let queue = Promise.resolve();
-  const release = () => { clearTimeout(timer); stream.getTracks().forEach(track => track.stop()); };
+  const release = () => { clearTimeout(timer); clearAudio?.(); stream.getTracks().forEach(track => track.stop()); };
+  const fail = (message: string) => {
+    stopped = true;
+    cancelled = true;
+    if (recorder?.state === 'recording') recorder.stop();
+    release();
+    hooks.error(message);
+  };
   const transcribe = async (piece: Blob) => {
     if (cancelled || !piece.size) return;
     hooks.working(true);
@@ -266,16 +339,15 @@ export async function livePrivately(model: PrivateModel, hooks: LiveHooks, chunk
       if (text && !cancelled) hooks.text(text);
     } catch (error) {
       if (cancelled) return;
-      stopped = true;
-      cancelled = true;
-      if (recorder?.state === 'recording') recorder.stop();
-      release();
-      hooks.error(error instanceof Error ? error.message : 'Private voice could not understand the audio. Live listening has ended.');
+      fail(error instanceof Error ? error.message : 'Private voice could not understand the audio. Live listening has ended.');
     } finally { hooks.working(false); }
   };
   const record = () => {
-    const r = new MediaRecorder(stream);
+    let r: MediaRecorder;
+    try { r = new MediaRecorder(stream); }
+    catch (error) { fail(error instanceof Error ? error.message : 'Microphone recording could not start.'); return; }
     recorder = r;
+    r.addEventListener('error', () => fail('Microphone recording failed. Live listening has ended.'));
     const parts: Blob[] = [];
     r.addEventListener('dataavailable', event => { if (event.data.size) parts.push(event.data); });
     r.addEventListener('stop', () => {
@@ -286,12 +358,13 @@ export async function livePrivately(model: PrivateModel, hooks: LiveHooks, chunk
       queue = queue.then(() => transcribe(piece));
       if (stopped) void queue.then(() => { if (!cancelled) hooks.ended(); });
     });
-    r.start();
+    try { r.start(); }
+    catch (error) { fail(error instanceof Error ? error.message : 'Microphone recording could not start.'); return; }
     timer = setTimeout(() => { if (r.state === 'recording') r.stop(); }, chunkMs);
   };
   record();
   return {
-    stop: () => { if (stopped) return; stopped = true; clearTimeout(timer); if (recorder?.state === 'recording') recorder.stop(); else release(); },
-    cancel: () => { stopped = true; cancelled = true; clearTimeout(timer); if (recorder?.state === 'recording') recorder.stop(); else release(); },
+    stop: () => { if (stopped) return; stopped = true; if (recorder?.state === 'recording') recorder.stop(); release(); },
+    cancel: () => { stopped = true; cancelled = true; if (recorder?.state === 'recording') recorder.stop(); release(); },
   };
 }

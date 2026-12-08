@@ -70,6 +70,10 @@ function result(index: number): string {
 
 const MIC = '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>';
 const speechService = () => 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
+const waveform = () => `<div class="voice-waveform" data-voice-waveform>
+  <svg viewBox="0 0 600 64" preserveAspectRatio="none" aria-hidden="true" hidden><path fill="none" stroke="currentColor" stroke-width="2" d="M0,32 L600,32"/></svg>
+  <div class="waveform-caption"><span class="small muted" data-waveform-status>Waiting for microphone input…</span>
+  <meter min="0" max="1" value="0" aria-label="Microphone input level" hidden></meter></div></div>`;
 
 function micButton(): string {
   const { phase } = ui.find.voice;
@@ -84,11 +88,11 @@ function voicePanel(): string {
   const voice = ui.find.voice;
   const model = privateModel();
   const indicator = voice.phase === 'listening'
-    ? `<p class="voice-live"><span class="rec-dot" aria-hidden="true"></span><strong>${model ? 'Recording on this device' : 'Listening'}</strong> · audio is never saved</p>`
+    ? `<p class="voice-live"><span class="rec-dot" aria-hidden="true"></span><strong>${model ? 'Recording on this device' : 'Listening'}</strong> · audio is never saved</p>${waveform()}`
     : voice.phase === 'preparing' || voice.phase === 'transcribing' ? '<p class="voice-live working"><strong>Turning speech into text…</strong></p>' : '';
   if (!model) return `${indicator}<p class="small voice-note">${speechService()
     ? 'Voice uses your browser’s speech service, which may send your audio to its provider. In Chrome, audio goes to Google.'
-    : 'This browser has no speech service.'} For private voice that stays on this device, choose it in <button type="button" class="text-button" data-action="preferences">Settings</button>.</p>`;
+    : 'This browser has no speech service.'} The waveform samples your microphone separately on this device only while listening. For private voice that stays on this device, choose it in <button type="button" class="text-button" data-action="preferences">Settings</button>.</p>`;
   const size = privateSize(model);
   const note = `<p class="small voice-note">Private voice · ${e(MODELS[model].label)}. It runs on this device and your audio is never uploaded. ${voice.downloaded
     ? 'Downloaded and available offline. <button type="button" class="text-button" data-action="voice-remove">Remove download</button>'
@@ -146,12 +150,13 @@ function livePanel(): string {
   const list = live.detections.length ? `${liveList()}<button type="button" class="text-button" data-action="live-clear">Clear list</button>` : '';
   if (live.phase === 'consent') return `<section class="voice-panel live-panel" aria-labelledby="live-consent-title">
     <h2 id="live-consent-title">Listen live with the browser speech service?</h2>
-    <p class="small">Until you stop, everything the microphone hears is sent to your browser’s speech service to be turned into text. <strong>In Chrome, audio goes to Google.</strong> Verse Recall never stores audio. For live listening that stays on this device, choose private voice in <button type="button" class="text-button" data-action="preferences">Settings</button>.</p>
+    <p class="small">Until you stop, everything the microphone hears is sent to your browser’s speech service to be turned into text. <strong>In Chrome, audio goes to Google.</strong> Verse Recall never stores audio. The waveform samples your microphone separately on this device only while listening. For live listening that stays on this device, choose private voice in <button type="button" class="text-button" data-action="preferences">Settings</button>.</p>
     <div class="actions"><button type="button" class="primary" data-action="live-agree">Start live listening</button><button type="button" data-action="live-cancel">Not now</button></div></section>`;
-  if (live.phase === 'starting' || live.phase === 'on') return `<section class="voice-panel live-panel listening" aria-labelledby="live-title">
-    <div class="live-bar"><p class="voice-live" id="live-title"><span class="rec-dot" aria-hidden="true"></span><strong>Listening live</strong>
-      · <span id="live-time">${live.phase === 'on' ? clock(Date.now() - live.started) : 'starting'}</span> · audio is never stored</p>
-    <button type="button" class="primary" data-action="live-stop">Stop live listening</button></div>
+  if (live.phase === 'starting' || live.phase === 'on' || live.phase === 'stopping') return `<section class="voice-panel live-panel listening" aria-labelledby="live-title">
+    <div class="live-bar"><p class="voice-live" id="live-title">${live.phase === 'stopping' ? '' : '<span class="rec-dot" aria-hidden="true"></span>'}<strong>${live.phase === 'stopping' ? 'Finishing live listening' : 'Listening live'}</strong>
+      · <span id="live-time">${live.phase === 'starting' ? 'starting' : clock(Date.now() - live.started)}</span> · audio is never stored</p>
+    <button type="button" class="primary" data-action="live-stop" ${live.phase === 'stopping' ? 'disabled' : ''}>Stop live listening</button></div>
+    ${live.phase === 'on' ? waveform() : ''}
     <p class="small muted" id="live-heard"></p><p class="small" id="live-working"></p>
     <p class="small muted">Speech does not reliably identify the speaker’s Bible version. Show opens the selected display version; each displayed verse is labelled.</p>
     ${liveList()}${relatedControl()}${relatedList()}</section>`;

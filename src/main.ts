@@ -119,6 +119,7 @@ function go(view: View): void {
     void refreshMeaning(voiceHost);
   } else { stopVoice(); stopLive(); cancelSearch(); }
 }
+window.addEventListener('pagehide', () => { stopVoice(); stopLive(); });
 /** Re-renders and puts focus back on the same control, so typing and keyboard use are not interrupted. */
 function renderKeepingFocus(): void {
   const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;

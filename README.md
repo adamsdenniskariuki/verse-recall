@@ -93,6 +93,15 @@ cache only after they pass their checks, so private voice then works offline. Th
 reads only that cache, re-verifies it before use and never fetches at run time. Recording
 stops after 30 seconds. Find a verse can remove the download.
 
+While phrase search or live mode is listening, a waveform and labelled input-level meter
+show real microphone samples, not a simulated animation. Private voice reuses its recording
+stream. Web Speech does not expose its stream, so after its listening/permission event the
+waveform opens a separate local microphone stream; those samples are never uploaded or saved.
+If sampling or Web Audio is unavailable, an explicit note replaces the waveform and speech
+recognition continues. Reduced-motion mode shows only the slowly updated input level.
+Stopping, cancelling, leaving Find, changing engines or an error releases the analyser and
+its audio context; microphone tracks are stopped as well, including late permission responses.
+
 ### Meaning search
 
 Optional and off until the user taps **Turn on meaning search** in Find a verse and agrees to

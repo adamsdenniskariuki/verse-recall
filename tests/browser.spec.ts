@@ -1204,8 +1204,9 @@ const FAKE_SPEECH = () => {
     onresult: ((event: unknown) => void) | null = null;
     onerror: ((event: unknown) => void) | null = null;
     onend: (() => void) | null = null;
+    onstart: (() => void) | null = null;
     heard: string[] = [];
-    start() { (window as unknown as { __recognition: FakeRecognition }).__recognition = this; }
+    start() { (window as unknown as { __recognition: FakeRecognition }).__recognition = this; this.onstart?.(); }
     say(text: string, isFinal = false) { this.heard = [text]; this.onresult?.({ results: [{ isFinal, 0: { transcript: text } }] }); }
     results: { isFinal: boolean; 0: { transcript: string } }[] = [];
     /** Continuous listening: replaces the pending interim result, or adds a new one. */
@@ -1243,6 +1244,166 @@ async function openFind(page: Page) {
   await expect(page.locator('#page-title')).toHaveText('What do you remember?');
 }
 const recognition = (page: Page, script: string) => page.evaluate(script);
+
+interface WaveformProbe {
+  streams: MediaStream[];
+  contexts: AudioContext[];
+  requests: number;
+  level(value: number): void;
+  allow?(): void;
+}
+// Feed genuine Web Audio samples through a microphone-shaped stream, with controllable silence/tone.
+const WAVEFORM_INPUT = () => {
+  const NativeContext = window.AudioContext;
+  const gains: GainNode[] = [];
+  const probe: WaveformProbe = { streams: [], contexts: [], requests: 0, level: value => { gains.at(-1)!.gain.value = value; } };
+  (window as unknown as { waveformProbe: WaveformProbe }).waveformProbe = probe;
+  window.AudioContext = class extends NativeContext {
+    constructor(options?: AudioContextOptions) { super(options); probe.contexts.push(this); }
+  };
+  navigator.mediaDevices.getUserMedia = async () => {
+    probe.requests++;
+    const generator = new NativeContext();
+    const oscillator = generator.createOscillator();
+    const gain = generator.createGain();
+    gain.gain.value = 0;
+    gains.push(gain);
+    const destination = generator.createMediaStreamDestination();
+    oscillator.connect(gain).connect(destination);
+    oscillator.start();
+    await generator.resume();
+    probe.streams.push(destination.stream);
+    return destination.stream;
+  };
+};
+const waveformResources = (page: Page) => page.evaluate(() => {
+  const probe = (window as unknown as { waveformProbe: WaveformProbe }).waveformProbe;
+  return {
+    requests: probe.requests,
+    tracksEnded: probe.streams.every(stream => stream.getTracks().every(track => track.readyState === 'ended')),
+    contextsClosed: probe.contexts.every(context => context.state === 'closed'),
+    contexts: probe.contexts.length,
+  };
+});
+
+test('phrase waveform follows real samples, shows silence and releases audio on Stop', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  await page.addInitScript(WAVEFORM_INPUT);
+  await openFind(page);
+  expect((await waveformResources(page)).requests).toBe(0);
+  await page.locator('[data-action="find-voice"]').click();
+  const meter = page.getByLabel('Microphone input level');
+  await expect(meter).toBeVisible();
+  await expect(page.locator('[data-waveform-status]')).toHaveText('Microphone input · quiet');
+  expect(await meter.evaluate(node => (node as HTMLMeterElement).value)).toBe(0);
+  const silentPath = await page.locator('.voice-waveform path').getAttribute('d');
+  await page.evaluate(() => (window as unknown as { waveformProbe: WaveformProbe }).waveformProbe.level(0.6));
+  await expect.poll(() => meter.evaluate(node => (node as HTMLMeterElement).value)).toBeGreaterThan(0.1);
+  await expect(page.locator('.voice-waveform path')).not.toHaveAttribute('d', silentPath!);
+  await expect(page.locator('[data-waveform-status]')).toHaveText('Microphone input · sound detected');
+  expect(await axeViolations(page)).toEqual([]);
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: 'verification/phrase-waveform.png', fullPage: true });
+  await page.locator('[data-action="find-voice"]').click();
+  await expect(page.locator('.voice-waveform')).toHaveCount(0);
+  await expect.poll(() => waveformResources(page)).toEqual({ requests: 1, contexts: 1, tracksEnded: true, contextsClosed: true });
+});
+
+test('live waveform survives rerenders and speech restarts, respects reduced motion and stops on engine change', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  await page.addInitScript(WAVEFORM_INPUT);
+  await page.route('**/whisper.worker*', route => route.fulfill({ contentType: 'text/javascript', body: FAKE_WHISPER }));
+  await openFind(page);
+  await page.locator('[data-action="live-start"]').click();
+  expect((await waveformResources(page)).requests).toBe(0);
+  await page.locator('[data-action="live-agree"]').click();
+  await expect(page.getByLabel('Microphone input level')).toBeVisible();
+  await page.evaluate(() => (window as unknown as { waveformProbe: WaveformProbe }).waveformProbe.level(0.6));
+  await expect.poll(() => page.getByLabel('Microphone input level').evaluate(node => (node as HTMLMeterElement).value)).toBeGreaterThan(0.1);
+  await recognition(page, 'window.__recognition.onend()');
+  await page.locator('[data-action="live-related"]').click();
+  await expect(page.locator('[data-waveform-status]')).toHaveText('Microphone input · sound detected');
+  expect((await waveformResources(page)).requests).toBe(1);
+  await page.screenshot({ path: 'verification/live-waveform.png', fullPage: true });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('.voice-waveform svg')).not.toBeVisible();
+  await expect(page.getByLabel('Microphone input level')).toBeVisible();
+  await page.evaluate(() => (window as unknown as { waveformProbe: WaveformProbe }).waveformProbe.level(0));
+  await expect(page.locator('[data-waveform-status]')).toHaveText('Microphone input · quiet');
+  await preferences(page);
+  await page.locator('#voice').selectOption('tiny');
+  await closePreferences(page);
+  await expect.poll(() => waveformResources(page)).toEqual({ requests: 1, contexts: 1, tracksEnded: true, contextsClosed: true });
+  await expect(page.locator('.voice-waveform')).toHaveCount(0);
+});
+
+test('unavailable waveform sampling does not break spoken search', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError'));
+  });
+  await openFind(page);
+  await page.locator('[data-action="find-voice"]').click();
+  await expect(page.locator('[data-waveform-status]')).toHaveText('Microphone waveform unavailable. Listening continues.');
+  await expect(page.locator('.voice-waveform svg')).not.toBeVisible();
+  await recognition(page, "window.__recognition.say('John three sixteen', true); window.__recognition.stop()");
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('John 3:16 · KJV');
+});
+
+test('unavailable Web Audio shows a note without blocking recognition or leaking its stream', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  await page.addInitScript(WAVEFORM_INPUT);
+  await openFind(page);
+  await page.evaluate(() => Object.defineProperty(window, 'AudioContext', { value: undefined, configurable: true }));
+  await page.locator('[data-action="find-voice"]').click();
+  await expect(page.locator('[data-waveform-status]')).toHaveText('Microphone waveform unavailable. Listening continues.');
+  await recognition(page, "window.__recognition.say('John three sixteen', true); window.__recognition.stop()");
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('John 3:16 · KJV');
+  await expect.poll(() => waveformResources(page)).toEqual({ requests: 1, contexts: 0, tracksEnded: true, contextsClosed: true });
+});
+
+test('stopping the live waveform releases audio immediately but keeps the browser’s final words', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  await page.addInitScript(WAVEFORM_INPUT);
+  await openFind(page);
+  await page.locator('[data-action="live-start"]').click();
+  await page.locator('[data-action="live-agree"]').click();
+  await expect(page.getByLabel('Microphone input level')).toBeVisible();
+  await recognition(page, `window.__recognition.stop = function () {
+    setTimeout(() => { this.live('Romans eight twenty-eight', true); this.onend(); }, 300);
+  }`);
+  await page.locator('[data-action="live-stop"]').click();
+  await expect.poll(() => waveformResources(page)).toEqual({ requests: 1, contexts: 1, tracksEnded: true, contextsClosed: true });
+  await expect(page.locator('.voice-waveform')).toHaveCount(0);
+  await expect(page.locator('#find-status')).toHaveText('Live listening stopped. 1 verse heard.');
+  await expect(page.locator('#live-list')).toContainText('Romans 8:28');
+});
+
+test('browser waveform releases late microphone permission after navigation and audio on speech errors', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  await page.addInitScript(WAVEFORM_INPUT);
+  await openFind(page);
+  await page.evaluate(() => {
+    const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    const probe = (window as unknown as { waveformProbe: WaveformProbe }).waveformProbe;
+    navigator.mediaDevices.getUserMedia = constraints => new Promise(resolve => {
+      probe.allow = () => { void get(constraints).then(resolve); };
+    });
+  });
+  await page.locator('[data-action="find-voice"]').click();
+  await page.waitForFunction(() => !!(window as unknown as { waveformProbe: WaveformProbe }).waveformProbe.allow);
+  await page.locator('nav [data-nav="today"]').click();
+  await page.evaluate(() => (window as unknown as { waveformProbe: WaveformProbe }).waveformProbe.allow!());
+  await expect.poll(() => waveformResources(page)).toEqual({ requests: 1, contexts: 0, tracksEnded: true, contextsClosed: true });
+  await page.reload();
+  await page.locator('nav [data-nav="find"]').click();
+  await page.locator('[data-action="find-voice"]').click();
+  await expect(page.getByLabel('Microphone input level')).toBeVisible();
+  await recognition(page, "window.__recognition.fail('network')");
+  await expect(page.locator('#find-status')).toContainText('could not be reached');
+  await expect.poll(() => waveformResources(page)).toEqual({ requests: 1, contexts: 1, tracksEnded: true, contextsClosed: true });
+});
 
 test('find a verse by voice with the browser speech service', async ({ page }) => {
   const errors: string[] = [];
@@ -1364,6 +1525,7 @@ test.describe('private voice', () => {
     const network: string[] = [];
     page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1')) network.push(request.url()); });
     await page.route('**/whisper.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_WHISPER }));
+    await page.addInitScript(WAVEFORM_INPUT);
     await openFind(page);
     await preferences(page);
     await expect(page.locator('#voice option')).toHaveText(['Browser speech service', 'Private on this device · Standard (58 MB)', 'Private on this device · More accurate (94 MB)']);
@@ -1398,10 +1560,13 @@ test.describe('private voice', () => {
     await mic.click();
     await expect(page.locator('#find-status')).toContainText('Recording on this device');
     await expect(page.locator('.voice-live')).toContainText('Recording on this device · audio is never saved');
+    await expect(page.getByLabel('Microphone input level')).toBeVisible();
+    expect((await waveformResources(page)).requests).toBe(1);
     await page.waitForTimeout(600);
     await mic.click();
     await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105 · KJV.');
     await expect(page.locator('#find-query')).toHaveValue('a lamp unto my feet');
+    await expect.poll(() => waveformResources(page)).toEqual({ requests: 1, contexts: 2, tracksEnded: true, contextsClosed: true });
     expect(network).toEqual([]);
     await context.setOffline(false);
     await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Psalm 119:105 · KJV');
@@ -1827,6 +1992,7 @@ test.describe('private live mode', () => {
     const network: string[] = [];
     page.on('request', request => { if (!request.url().startsWith('http://127.0.0.1')) network.push(request.url()); });
     await page.route('**/whisper.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: LIVE_WHISPER }));
+    await page.addInitScript(WAVEFORM_INPUT);
     await openFind(page);
     await preferences(page);
     await page.locator('#voice').selectOption('tiny');
@@ -1841,12 +2007,15 @@ test.describe('private live mode', () => {
     await page.locator('[data-action="live-start"]').click();
     await expect(page.locator('#find-status')).toHaveText('Live listening on this device. Verses that are quoted or referenced will appear below.');
     await expect(page.locator('#live-consent-title')).toHaveCount(0);
+    await expect(page.getByLabel('Microphone input level')).toBeVisible();
+    expect((await waveformResources(page)).requests).toBe(1);
     await page.waitForTimeout(600);
     await page.locator('[data-action="live-stop"]').click();
     await expect(page.locator('#find-status')).toHaveText('Live listening stopped. 1 verse heard.');
     await expect(page.locator('#live-list li')).toHaveCount(1);
     await expect(page.locator('#live-list li').first()).toContainText('Psalm 119:105');
     await expect(page.locator('#live-list li').first()).not.toContainText('BLANK');
+    await expect.poll(() => waveformResources(page)).toEqual({ requests: 1, contexts: 2, tracksEnded: true, contextsClosed: true });
     expect(network).toEqual([]);
     expect(errors).toEqual([]);
   });

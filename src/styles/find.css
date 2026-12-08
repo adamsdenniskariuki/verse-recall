@@ -16,6 +16,12 @@
 .voice-progress progress { flex: 1 1 auto; height: 12px; accent-color: var(--cp-accent); }
 .voice-live { display: flex; align-items: center; gap: 8px; max-width: 760px; margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid var(--cp-danger); border-radius: 8px; background: var(--cp-surface); color: var(--cp-text); }
 .voice-live.working { border-left-color: var(--cp-accent); }
+.voice-waveform { max-width: 760px; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--cp-border); border-radius: 12px; background: var(--cp-surface); }
+.voice-waveform svg { display: block; width: 100%; height: 64px; color: var(--cp-accent); }
+.voice-waveform [hidden] { display: none; }
+.waveform-caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.voice-waveform meter { width: 100px; height: 16px; }
+@media (prefers-reduced-motion: reduce) { .voice-waveform svg { display: none; } }
 .rec-dot { flex: none; width: 12px; height: 12px; border-radius: 999px; background: var(--cp-danger); animation: rec-pulse 1.4s ease-in-out infinite; }
 @keyframes rec-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .rec-dot { animation: none; } }

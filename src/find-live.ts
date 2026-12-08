@@ -7,6 +7,7 @@ import type { LiveDetector } from './live/detect';
 import { ui, type LiveItem } from './ui';
 import type { Listening, LiveHooks } from './voice/voice';
 import { clock, liveList, relatedList } from './views/find';
+import { showWaveform } from './voice/waveform';
 
 export type LiveHost = VoiceHost;
 
@@ -122,6 +123,7 @@ async function begin(host: LiveHost): Promise<void> {
   let relatedPending = Promise.resolve();
   const seconds = () => Math.floor((Date.now() - live.started) / 1000);
   const hooks: LiveHooks = {
+    audio: stream => mine === run ? showWaveform(stream) : () => undefined,
     text: segment => {
       if (mine !== run || !segment.trim()) return;
       const at = seconds();
@@ -176,8 +178,10 @@ function stop(host: LiveHost, reason = ''): void {
   clearInterval(ticker);
   const current = session;
   if (!current) { run++; return finish(host, reason || summary()); }
+  live.phase = 'stopping';
   // Private voice still turns the last piece of audio into text; `ended` reports once it is done.
   current.stop();
+  host.render();
   if (!privateModel()) return;
   setText('#live-working', 'Finishing the last few seconds…');
   if (reason) host.status(reason);
@@ -185,7 +189,7 @@ function stop(host: LiveHost, reason = ''): void {
 
 async function start(host: LiveHost, agreed: boolean): Promise<void> {
   const live = ui.find.live;
-  if (live.phase === 'on' || live.phase === 'starting') return;
+  if (live.phase === 'on' || live.phase === 'starting' || live.phase === 'stopping') return;
   const mine = ++run;
   live.phase = 'starting';
   host.render();

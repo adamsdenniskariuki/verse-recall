@@ -2,6 +2,7 @@
 import { ui } from './ui';
 import { downloadBytes, megabytes, type PrivateModel } from './voice/models';
 import type { Listening, VoiceHooks } from './voice/voice';
+import { showWaveform } from './voice/waveform';
 
 export interface VoiceHost {
   /** Shows and announces a Find status message (re-renders the view). */
@@ -60,6 +61,7 @@ async function listen(host: VoiceHost, mine: number, begin: (hooks: VoiceHooks) 
   const current = () => active && mine === run;
   const end = () => { active = false; session = null; voice.phase = 'idle'; };
   const hooks: VoiceHooks = {
+    audio: stream => current() ? showWaveform(stream) : () => undefined,
     interim: text => {
       if (!current()) return;
       ui.find.query = text;

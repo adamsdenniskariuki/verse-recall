@@ -30,7 +30,7 @@ export interface FindState {
 }
 /** Live mode: off, asking for consent to the browser speech service, starting, or listening. Nothing here is saved. */
 export interface LiveState {
-  phase: 'off' | 'consent' | 'starting' | 'on';
+  phase: 'off' | 'consent' | 'starting' | 'on' | 'stopping';
   /** When listening started, in milliseconds. */
   started: number;
   /** Verses heard so far, oldest first. */
