@@ -13,6 +13,7 @@
 .card-copy .small { margin-top: 8px; margin-bottom: 0; }
 .card-start { border-color: var(--cp-border-strong); font-size: .9rem; }
 .card-start span { margin-left: 12px; }
+.collection { margin-bottom: 48px; }
 .collection-note { margin: 16px 0 0; }
 .method { padding: 48px 0; }
 .method .eyebrow { color: var(--cp-text-soft); }

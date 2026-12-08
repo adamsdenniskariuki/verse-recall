@@ -1041,6 +1041,45 @@ test('every section fits phones, tablets and desktops', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('collection actions leave comfortable footer clearance without obscuring keyboard focus', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('./');
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const view of ['today', 'library']) {
+      await page.locator(`nav [data-nav="${view}"]`).click();
+      await page.keyboard.press('Tab');
+      const choose = page.locator('[data-action="browse-bibles"]');
+      await choose.focus();
+      await expect(choose).toBeFocused();
+      const clearance = await choose.evaluate(button => {
+        const bounds = button.getBoundingClientRect();
+        const outline = getComputedStyle(button);
+        const actions = button.closest('.actions')!.getBoundingClientRect();
+        const footer = document.querySelector('footer')!.getBoundingClientRect();
+        return {
+          gap: footer.top - actions.bottom,
+          focusClearance: footer.top - bounds.bottom - parseFloat(outline.outlineOffset) - parseFloat(outline.outlineWidth),
+          outline: outline.outlineStyle,
+        };
+      });
+      expect(clearance.gap).toBeGreaterThanOrEqual(32);
+      expect(clearance.outline).toBe('solid');
+      expect(clearance.focusClearance).toBeGreaterThanOrEqual(24);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (view === 'library' && width !== 768) {
+        const crop = await page.evaluate(() => {
+          const note = document.querySelector('.collection-note')!.getBoundingClientRect();
+          const footer = document.querySelector('footer')!.getBoundingClientRect();
+          const top = Math.max(0, note.top + scrollY - 16);
+          return { x: 0, y: top, width: innerWidth, height: Math.min(document.documentElement.scrollHeight - top, footer.top + scrollY + 120 - top) };
+        });
+        await page.screenshot({ path: `verification/library-footer-after-${width}.png`, fullPage: true, clip: crop });
+      }
+    }
+  }
+});
+
 test('streaks, freezes, XP and badges celebrate practice gently', async ({ page }) => {
   const seed = freshState();
   seed.run = startRun(passages[0], 'review');

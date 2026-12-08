@@ -27,7 +27,7 @@ function card(p: Passage, index: number): string {
 function collection(heading: string): string {
   const { translation, filter } = ui.state.preferences;
   const list = provider().list(translation, filter);
-  return `<section aria-labelledby="collection-heading"><div class="section-heading"><div><p class="eyebrow">${translation === 'personal' ? 'YOUR PERSONAL COLLECTION' : 'YOUR BIBLE COLLECTION'}</p><h2 id="collection-heading">${heading}</h2></div><span class="pill">${plural(list.length, 'passage')} · ${collectionName(translation)}</span></div>
+  return `<section class="collection" aria-labelledby="collection-heading"><div class="section-heading"><div><p class="eyebrow">${translation === 'personal' ? 'YOUR PERSONAL COLLECTION' : 'YOUR BIBLE COLLECTION'}</p><h2 id="collection-heading">${heading}</h2></div><span class="pill">${plural(list.length, 'passage')} · ${collectionName(translation)}</span></div>
     <div class="verse-list">${list.map(card).join('') || '<p>No passages match this collection and Testament. Change the filter in Settings, or add a personal passage.</p>'}</div>
     <p class="small collection-note">Official texts stay intact. Personal passages are labelled separately and not independently verified. Progress stays separate for each text, translation and edition.</p>
     <div class="actions"><button data-action="browse-bibles" aria-haspopup="dialog" aria-controls="bible-picker">Choose from the Bible</button><button class="text-button" data-action="add-personal">Add or import your own verses</button></div></section>`;
