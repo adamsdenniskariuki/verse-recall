@@ -1331,6 +1331,7 @@ test('Find prioritizes search results while optional settings never conceal acti
   const first = page.locator('.find-search .find-result').first();
   await expect(first.locator('h3')).toHaveText('Psalm 119:105 · KJV');
   await expect(first.locator('.find-kind')).toHaveText('Wording match');
+  await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105 · KJV.');
   await first.screenshot({ path: 'verification/find-result-card.png' });
   expect(await first.evaluate(node => Boolean(node.querySelector('blockquote')!.compareDocumentPosition(node.querySelector('.find-score')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   expect(await page.locator('.find-results').evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('.find-live-section')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
