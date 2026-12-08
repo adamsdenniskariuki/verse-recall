@@ -128,7 +128,7 @@ function renderKeepingFocus(): void {
   const disclosures = [...document.querySelectorAll<HTMLDetailsElement>('.find-topics, .find-options, .find-help')].map(node => node.open);
   render();
   document.querySelectorAll<HTMLDetailsElement>('.find-topics, .find-options, .find-help').forEach((node, i) => { node.open = disclosures[i] ?? false; });
-  if (selector) document.querySelector<HTMLElement>(selector)?.focus();
+  if (selector) document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
 }
 
 type FindRuntime = typeof import('./search/find');
@@ -140,17 +140,17 @@ function findRuntime(): Promise<FindRuntime> {
   return findLoading;
 }
 /** Updates the Find status and re-announces it to screen readers. */
-function findStatus(message: string, error = false): void {
+function findStatus(message: string, error = false, announced?: () => void): void {
   ui.find.status = { message, error };
   if (ui.view !== 'find') return;
   renderKeepingFocus();
   const node = document.querySelector('#find-status');
   if (!node) return;
   node.textContent = '';
-  setTimeout(() => { if (node.isConnected) node.textContent = message; }, 60);
+  setTimeout(() => { if (node.isConnected) { node.textContent = message; announced?.(); } }, 60);
 }
 const voiceHost: VoiceHost = { status: findStatus, render: renderKeepingFocus, search: query => { void runSearch(query); } };
-const liveHost: LiveHost = voiceHost;
+const liveHost: LiveHost = { ...voiceHost, search: query => { void runSearch(query, true); } };
 const failure = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 let searchRun = 0;
 function cancelSearch(): void {
@@ -158,13 +158,23 @@ function cancelSearch(): void {
   if (ui.find.busy) ui.find.status = { message: 'Search cancelled. Press Search to try again.', error: false };
   ui.find.busy = false;
 }
-async function runSearch(query: string): Promise<void> {
+function revealSearchResults(found: boolean): void {
+  const target = document.getElementById(found ? 'find-results-title' : 'find-status');
+  if (!target) return;
+  const header = document.querySelector<HTMLElement>('.header');
+  const inset = header && ['sticky', 'fixed'].includes(getComputedStyle(header).position) ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+  target.style.scrollMarginTop = `${inset + 24}px`;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'start', behavior: 'instant' });
+}
+async function runSearch(query: string, focusResults = false): Promise<void> {
   stopVoice();
   const mine = ++searchRun;
+  const reveal = (found: boolean) => { if (focusResults && mine === searchRun) revealSearchResults(found); };
   const q = query.trim();
   ui.find.query = query;
   ui.find.busy = false;
-  if (!q) return findStatus('Type a few words, a phrase or a reference to search.', true);
+  if (!q) return findStatus('Type a few words, a phrase or a reference to search.', true, () => reveal(false));
   ui.find.busy = true;
   const translation = ui.find.translation;
   findStatus(`Searching for “${q}”…`);
@@ -185,11 +195,11 @@ async function runSearch(query: string): Promise<void> {
     persist();
     ui.find.busy = false;
     const message = found.length ? `${plural(found.length, 'verse')} found. Best match: ${referenceLabel(shown[0].reference, translation)}.` : `No verses matched “${q}”.`;
-    findStatus(warning ? `${warning} ${message}` : message, Boolean(warning));
+    findStatus(warning ? `${warning} ${message}` : message, Boolean(warning), () => reveal(found.length > 0));
   } catch (error) {
     if (mine !== searchRun) return;
     ui.find.busy = false;
-    findStatus(failure(error, 'Search failed. Please try again.'), true);
+    findStatus(failure(error, 'Search failed. Please try again.'), true, () => reveal(false));
   }
 }
 function foundSelection(index: number): { selection: BibleSelection; reference: string } | null {
@@ -205,7 +215,7 @@ async function findAction(button: HTMLElement): Promise<void> {
   const data = button.dataset;
   if (data.findQuery !== undefined) {
     ui.find.query = data.findQuery;
-    return runSearch(data.findQuery);
+    return runSearch(data.findQuery, true);
   }
   if (data.findTranslation) {
     ui.find.translation = data.findTranslation as BibleTranslation;

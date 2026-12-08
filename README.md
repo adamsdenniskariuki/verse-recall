@@ -134,6 +134,10 @@ the unidentified version a speaker used. Optional model controls live under **Se
 download consent, progress and errors remain visible outside that disclosure. Result cards
 lead with the reference, actual version and verse text, with wording/related-idea labels
 separate from the lower-priority search score.
+Choosing a topic, example, recent search or a live verse's **Show** action moves focus
+to the resulting verses once they are ready (or to the search error/empty status).
+This deliberate reveal does not animate, including in reduced-motion mode. Typing,
+spoken-phrase completion and background live updates do not trigger this jump.
 
 For a sermon or Bible study: tap **Start live listening** and Verse Recall lists each verse that is
 **quoted** or **referenced**, with the time and the words heard. A recording indicator, timer and

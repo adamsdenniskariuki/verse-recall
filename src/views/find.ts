@@ -179,7 +179,7 @@ export function findView(): string {
   const history = ui.state.searches ?? [];
   const results = find.found === null ? ''
     : find.found.length === 0 ? '<p class="empty-state">No verses matched. Try fewer words, a different phrase, or a reference such as “Romans 8:28”.</p>'
-    : `<h2 class="find-results-title">Search results</h2><ol class="find-results" aria-label="Search results">${find.found.map((_, i) => result(i)).join('')}</ol>
+    : `<h2 id="find-results-title" class="find-results-title" tabindex="-1">Search results</h2><ol class="find-results" aria-label="Search results">${find.found.map((_, i) => result(i)).join('')}</ol>
       <p class="small muted">Search scores rank possible matches, not the probability of a quotation. Wording similarity and related meaning do not prove a verse was quoted.</p>`;
   const meaningActive = find.meaning.phase === 'consent' || find.meaning.phase === 'downloading';
   return `<header class="page-head find-head"><p class="eyebrow">FIND A VERSE</p><h1 id="page-title" tabindex="-1">What do you remember?</h1>
@@ -192,15 +192,15 @@ export function findView(): string {
     </form>${voicePanel()}
     <div class="find-toolbar"><span class="small">Bible version</span><div class="segmented" role="group" aria-label="Show results in">${TRANSLATIONS.map(([id, name]) =>
       `<button data-find-translation="${id}" aria-pressed="${find.translation === id}">${name}</button>`).join('')}</div></div>
+    <details class="find-options"><summary>Search options${find.meaning.downloaded ? ' · meaning on' : ''}</summary>
+      ${meaningActive ? '' : meaningPanel()}
+      <p class="small muted">Reference, wording and topic searches work without a model download. Search runs on this device.</p></details>
     ${meaningActive ? meaningPanel() : ''}
-    <p id="find-status" class="load-status${find.status?.error ? ' error' : ''}" role="status" aria-live="polite">${e(find.status?.message ?? '')}</p>${loadStatus()}
+    <p id="find-status" class="load-status${find.status?.error ? ' error' : ''}" role="status" aria-live="polite" tabindex="-1">${e(find.status?.message ?? '')}</p>${loadStatus()}
     ${results}
     <div class="find-discover">
     <div class="find-chips" aria-label="Examples"><span class="small">Try</span>${EXAMPLES.map(q => `<button class="chip" data-find-query="${e(q)}">${e(q)}</button>`).join('')}</div>
     ${topics()}
-    <details class="find-options"><summary>Search options${find.meaning.downloaded ? ' · meaning on' : ''}</summary>
-      ${meaningActive ? '' : meaningPanel()}
-      <p class="small muted">Reference, wording and topic searches work without a model download. Search runs on this device.</p></details>
     ${history.length ? `<section class="find-history" aria-labelledby="find-history-title"><h2 id="find-history-title" class="small">Recent searches</h2>
       <div class="find-chips">${history.slice(0, 8).map(q => `<button class="chip" data-find-query="${e(q)}">${e(q)}</button>`).join('')}
       <button class="text-button" data-action="find-clear-history">Clear history</button></div></section>` : ''}</div></section>
