@@ -9,7 +9,7 @@ import type { Detection } from './live/detect';
 
 export type View = 'today' | 'plans' | 'find' | 'library' | 'review' | 'progress' | 'practice';
 export const NAV: readonly { view: Exclude<View, 'practice'>; label: string }[] = [
-  { view: 'today', label: 'Today' }, { view: 'plans', label: 'Plans' }, { view: 'find', label: 'Find' }, { view: 'library', label: 'Library' },
+  { view: 'today', label: 'Today' }, { view: 'find', label: 'Find' }, { view: 'plans', label: 'Plans' }, { view: 'library', label: 'Library' },
   { view: 'review', label: 'Review' }, { view: 'progress', label: 'Progress' },
 ];
 

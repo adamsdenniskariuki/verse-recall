@@ -85,6 +85,36 @@ test('theme preferences preserve typed recall', async ({ page }) => {
   await expect(page.locator('#answer')).toHaveValue('I have hidden your word');
 });
 
+test('main navigation puts Find second in visual and keyboard order at every width', async ({ page }) => {
+  await page.goto('./');
+  await page.locator('.tour.invite [data-action="tour-end"]').click();
+  const views = ['today', 'find', 'plans', 'library', 'review', 'progress'];
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const buttons = page.locator('nav[aria-label="Main"] button');
+    await expect(buttons).toHaveText(['Today', 'Find', 'Plans', 'Library', 'Review', 'Progress']);
+    const positions = await buttons.evaluateAll(nodes => nodes.map(node => {
+      const rect = node.getBoundingClientRect();
+      return { x: rect.x, y: rect.y };
+    }));
+    expect(positions.map(p => p.x)).toEqual([...positions.map(p => p.x)].sort((a, b) => a - b));
+    expect(new Set(positions.map(p => p.y)).size).toBe(1);
+    await buttons.first().focus();
+    for (const view of views.slice(1)) {
+      await page.keyboard.press('Tab');
+      await expect(page.locator(`nav [data-nav="${view}"]`)).toBeFocused();
+    }
+    await buttons.first().focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('nav [data-nav="find"]')).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#page-title')).toHaveText('What do you remember?');
+    await expect(page.locator('#find-query')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (width !== 768) await page.screenshot({ path: `verification/find-page-${width}.png`, fullPage: true });
+  }
+});
+
 test('responsive layouts and accessible targets', async ({ page }) => {
   await page.goto('./');
   for (const viewport of [{ width: 360, height: 800 }, { width: 768, height: 1024 }, { width: 1440, height: 1000 }]) {
