@@ -125,9 +125,9 @@ function renderKeepingFocus(): void {
   const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const attr = active && [...active.attributes].find(a => a.name.startsWith('data-find') || a.name === 'data-action');
   const selector = active?.id ? `#${CSS.escape(active.id)}` : attr ? `[${attr.name}="${CSS.escape(attr.value)}"]` : null;
-  const disclosures = [...document.querySelectorAll<HTMLDetailsElement>('.find-topics, .find-help')].map(node => node.open);
+  const disclosures = [...document.querySelectorAll<HTMLDetailsElement>('.find-topics, .find-options, .find-help')].map(node => node.open);
   render();
-  document.querySelectorAll<HTMLDetailsElement>('.find-topics, .find-help').forEach((node, i) => { node.open = disclosures[i] ?? false; });
+  document.querySelectorAll<HTMLDetailsElement>('.find-topics, .find-options, .find-help').forEach((node, i) => { node.open = disclosures[i] ?? false; });
   if (selector) document.querySelector<HTMLElement>(selector)?.focus();
 }
 

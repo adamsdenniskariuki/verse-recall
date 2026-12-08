@@ -47,6 +47,10 @@ function result(index: number): string {
   const shown = ui.find.shown[index];
   if (!shown) return '';
   const label = referenceLabel(shown.reference, ui.find.shownTranslation);
+  const kind = f.strategies.includes('reference') ? 'Reference match'
+    : f.strategies.includes('topic') ? 'Curated topic'
+    : f.strategies.includes('meaning') ? (f.strategies.includes('keyword') ? 'Wording + related idea' : 'Related idea')
+    : 'Wording match';
   const id = `find-result-${index}`;
   const text = shown.parts.length
     ? shown.parts.map(p => p.mark ? `<mark>${e(p.text)}</mark>` : e(p.text)).join('')
@@ -57,9 +61,9 @@ function result(index: number): string {
     ${shown.after.map(v => `<p><sup>${v.verse}</sup> ${e(v.text)}</p>`).join('')}</details>` : '';
   const share = typeof navigator.share === 'function' ? `<button data-find-share="${index}" aria-label="Share ${e(label)}">Share</button>` : '';
   return `<li><article class="find-result" aria-labelledby="${id}">
-    <div class="find-result-head"><h3 id="${id}">${e(label)}</h3>
-    <span class="find-score"><span>${Math.round(f.confidence * 100)}% search score</span> · ${f.strategies.map(s => e(STRATEGY[s] ?? s)).join(' + ')}</span></div>
-    <blockquote class="find-text">${text}</blockquote>${context}
+    <div class="find-result-head"><h3 id="${id}">${e(label)}</h3><span class="find-kind">${kind}</span></div>
+    <blockquote class="find-text">${text}</blockquote>
+    <p class="find-score">${f.strategies.map(s => e(STRATEGY[s] ?? s)).join(' + ')}<span> · ${Math.round(f.confidence * 100)}% search score</span></p>${context}
     <div class="find-actions">
       <button class="primary" data-find-practise="${index}" ${shown.parts.length ? '' : 'disabled'}>Practise</button>
       <button data-find-add="${index}" ${shown.parts.length ? '' : 'disabled'} aria-label="Add to my verses: ${e(label)}">Add to my verses</button>
@@ -91,8 +95,8 @@ function voicePanel(): string {
     ? `<p class="voice-live"><span class="rec-dot" aria-hidden="true"></span><strong>${model ? 'Recording on this device' : 'Listening'}</strong> · audio is never saved</p>${waveform()}`
     : voice.phase === 'preparing' || voice.phase === 'transcribing' ? '<p class="voice-live working"><strong>Turning speech into text…</strong></p>' : '';
   if (!model) return `${indicator}<p class="small voice-note">${speechService()
-    ? 'Voice uses your browser’s speech service, which may send your audio to its provider. In Chrome, audio goes to Google.'
-    : 'This browser has no speech service.'} The waveform samples your microphone separately on this device only while listening. For private voice that stays on this device, choose it in <button type="button" class="text-button" data-action="preferences">Settings</button>.</p>`;
+    ? 'Browser speech may send audio to its provider. In Chrome, audio goes to Google.'
+    : 'This browser has no speech service.'} The waveform samples your microphone separately on this device. Choose private voice in <button type="button" class="text-button" data-action="preferences">Settings</button>.</p>`;
   const size = privateSize(model);
   const note = `<p class="small voice-note">Private voice · ${e(MODELS[model].label)}. It runs on this device and your audio is never uploaded. ${voice.downloaded
     ? 'Downloaded and available offline. <button type="button" class="text-button" data-action="voice-remove">Remove download</button>'
@@ -141,7 +145,7 @@ export function relatedList(): string {
 }
 
 const relatedControl = () => `<button type="button" class="text-button" data-action="live-related" aria-pressed="${ui.find.live.related}">Related suggestions: ${ui.find.live.related ? 'on' : 'off'}</button>
-  <p class="small muted">Opt in to search completed speech for related verses, separately from quotations. Uses keywords and topics; meaning only if you have downloaded it. Suggestions stay in memory, not search history, unless you open one.</p>`;
+  <p class="small muted">Optional related ideas, not quotations. Uses keywords, topics and already-downloaded meaning search. Suggestions stay in memory, not history, unless you open one.</p>`;
 
 /** Live mode: an offer, a consent note for the browser speech service, or the listening indicator and list. */
 function livePanel(): string {
@@ -160,10 +164,10 @@ function livePanel(): string {
     <p class="small muted" id="live-heard"></p><p class="small" id="live-working"></p>
     <p class="small muted">Speech does not reliably identify the speaker’s Bible version. Show opens the selected display version; each displayed verse is labelled.</p>
     ${liveList()}${relatedControl()}${relatedList()}</section>`;
-  return `<section class="live-panel" aria-labelledby="live-offer-title"><h2 id="live-offer-title" class="small">Live mode</h2>
-    <p class="small">Listening to a sermon or Bible study? Live mode lists each verse that is quoted or referenced. ${model
+  return `<section class="live-panel" aria-labelledby="live-offer-title"><p class="eyebrow">CONTINUOUS LISTENING</p><h2 id="live-offer-title">Follow a sermon or Bible study</h2>
+    <p class="small">Listen continuously for quoted or referenced verses, separately from your search above. ${model
       ? 'It uses private voice on this device.' : 'It uses your browser’s speech service.'} Audio is never stored.</p>
-    <button type="button" data-action="live-start">Start live listening</button>${relatedControl()}${list}${relatedList()}</section>`;
+    <div class="live-offer-actions"><button type="button" data-action="live-start">Start live listening</button>${relatedControl()}</div>${list}${relatedList()}</section>`;
 }
 
 const topics = () => `<details class="find-topics"><summary>Browse topics</summary>
@@ -175,23 +179,30 @@ export function findView(): string {
   const history = ui.state.searches ?? [];
   const results = find.found === null ? ''
     : find.found.length === 0 ? '<p class="empty-state">No verses matched. Try fewer words, a different phrase, or a reference such as “Romans 8:28”.</p>'
-    : `<ol class="find-results" aria-label="Search results">${find.found.map((_, i) => result(i)).join('')}</ol>`;
-  return `<header class="page-head"><p class="eyebrow">FIND A VERSE</p><h1 id="page-title" tabindex="-1">What do you remember?</h1>
-    <p class="muted">Type or speak a reference, a phrase you half-remember, or a few words. Completed speech searches automatically; you can edit it and search again. Verse Recall searches the WEB British, BSB and KJV on this device.</p></header>
+    : `<h2 class="find-results-title">Search results</h2><ol class="find-results" aria-label="Search results">${find.found.map((_, i) => result(i)).join('')}</ol>
+      <p class="small muted">Search scores rank possible matches, not the probability of a quotation. Wording similarity and related meaning do not prove a verse was quoted.</p>`;
+  const meaningActive = find.meaning.phase === 'consent' || find.meaning.phase === 'downloading';
+  return `<header class="page-head find-head"><p class="eyebrow">FIND A VERSE</p><h1 id="page-title" tabindex="-1">What do you remember?</h1>
+    <p class="muted">Type a reference, remembered words or an idea. Speak a phrase to search automatically, then edit if needed.</p></header>
+    <section class="find-search" aria-label="Verse search">
     <form class="find-form" role="search" aria-label="Find a verse" data-find-form>
       <label for="find-query">Words, phrase or reference</label>
       <div class="find-row"><input id="find-query" type="search" name="q" autocomplete="off" spellcheck="false" maxlength="200" value="${e(find.query)}" placeholder="For example, a lamp for my feet">
       ${micButton()}<button class="primary" type="submit" ${find.busy ? 'aria-disabled="true"' : ''}>Search</button></div>
-    </form>${voicePanel()}${meaningPanel()}
+    </form>${voicePanel()}
+    <div class="find-toolbar"><span class="small">Bible version</span><div class="segmented" role="group" aria-label="Show results in">${TRANSLATIONS.map(([id, name]) =>
+      `<button data-find-translation="${id}" aria-pressed="${find.translation === id}">${name}</button>`).join('')}</div></div>
+    ${meaningActive ? meaningPanel() : ''}
+    <p id="find-status" class="load-status${find.status?.error ? ' error' : ''}" role="status" aria-live="polite">${e(find.status?.message ?? '')}</p>${loadStatus()}
+    ${results}
+    <div class="find-discover">
     <div class="find-chips" aria-label="Examples"><span class="small">Try</span>${EXAMPLES.map(q => `<button class="chip" data-find-query="${e(q)}">${e(q)}</button>`).join('')}</div>
     ${topics()}
+    <details class="find-options"><summary>Search options${find.meaning.downloaded ? ' · meaning on' : ''}</summary>
+      ${meaningActive ? '' : meaningPanel()}
+      <p class="small muted">Reference, wording and topic searches work without a model download. Search runs on this device.</p></details>
     ${history.length ? `<section class="find-history" aria-labelledby="find-history-title"><h2 id="find-history-title" class="small">Recent searches</h2>
       <div class="find-chips">${history.slice(0, 8).map(q => `<button class="chip" data-find-query="${e(q)}">${e(q)}</button>`).join('')}
-      <button class="text-button" data-action="find-clear-history">Clear history</button></div></section>` : ''}
-    ${livePanel()}
-    <div class="find-toolbar"><div class="segmented" role="group" aria-label="Show results in">${TRANSLATIONS.map(([id, name]) =>
-      `<button data-find-translation="${id}" aria-pressed="${find.translation === id}">${name}</button>`).join('')}</div></div>
-    <p id="find-status" class="load-status${find.status?.error ? ' error' : ''}" role="status" aria-live="polite">${e(find.status?.message ?? '')}</p>${loadStatus()}
-    ${find.found?.length ? '<p class="small muted">Search scores rank possible matches, not the probability of a quotation. Wording similarity and related meaning do not prove a verse was quoted.</p>' : ''}
-    ${results}${diagram()}`;
+      <button class="text-button" data-action="find-clear-history">Clear history</button></div></section>` : ''}</div></section>
+    <div class="find-live-section">${livePanel()}</div>${diagram()}`;
 }

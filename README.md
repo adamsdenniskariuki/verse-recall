@@ -104,7 +104,7 @@ its audio context; microphone tracks are stopped as well, including late permiss
 
 ### Meaning search
 
-Optional and off until the user taps **Turn on meaning search** in Find a verse and agrees to
+Optional and off until the user opens **Search options**, taps **Turn on meaning search** in Find a verse and agrees to
 a one-time download (about 58 MB). It then finds verses that say the same thing in other words
 (“arrogance comes before a downfall” → Proverbs 16:18) and is merged into the ranking as **Meaning**.
 
@@ -127,6 +127,13 @@ a one-time download (about 58 MB). It then finds verses that say the same thing 
   ranks Psalm 119:105 first.
 
 ### Live mode
+
+Find keeps typed/spoken search and its results together, above the separate **Continuous
+listening** section. Bible version controls apply to displayed search/suggestion text, not
+the unidentified version a speaker used. Optional model controls live under **Search options**;
+download consent, progress and errors remain visible outside that disclosure. Result cards
+lead with the reference, actual version and verse text, with wording/related-idea labels
+separate from the lower-priority search score.
 
 For a sermon or Bible study: tap **Start live listening** and Verse Recall lists each verse that is
 **quoted** or **referenced**, with the time and the words heard. A recording indicator, timer and

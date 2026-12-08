@@ -111,7 +111,7 @@ test('main navigation puts Find second in visual and keyboard order at every wid
     await expect(page.locator('#page-title')).toHaveText('What do you remember?');
     await expect(page.locator('#find-query')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    if (width !== 768) await page.screenshot({ path: `verification/find-page-${width}.png`, fullPage: true });
+    if (width !== 768) await page.screenshot({ path: `verification/find-after-${width}.png`, fullPage: true });
   }
 });
 
@@ -1312,7 +1312,51 @@ async function openFind(page: Page) {
   await page.locator('nav [data-nav="find"]').click();
   await expect(page.locator('#page-title')).toHaveText('What do you remember?');
 }
+async function openSearchOptions(page: Page) {
+  const options = page.locator('.find-options');
+  if (await options.getAttribute('open') === null) await options.locator('summary').click();
+}
 const recognition = (page: Page, script: string) => page.evaluate(script);
+
+test('Find prioritizes search results while optional settings never conceal active consent', async ({ page }) => {
+  await page.route('**/meaning.worker*', route => route.fulfill({ contentType: 'text/javascript', body: FAKE_MEANING }));
+  await openFind(page);
+  const options = page.locator('.find-options');
+  await expect(options).not.toHaveAttribute('open', '');
+  await expect(page.locator('[data-action="meaning-offer"]')).not.toBeVisible();
+  await expect(page.locator('.voice-note')).toBeVisible();
+  await expect(page.locator('.find-search [aria-label="Show results in"]')).toBeVisible();
+  await page.locator('#find-query').fill('lamp for my feet');
+  await page.locator('#find-query').press('Enter');
+  const first = page.locator('.find-search .find-result').first();
+  await expect(first.locator('h3')).toHaveText('Psalm 119:105 · KJV');
+  await expect(first.locator('.find-kind')).toHaveText('Wording match');
+  await first.screenshot({ path: 'verification/find-result-card.png' });
+  expect(await first.evaluate(node => Boolean(node.querySelector('blockquote')!.compareDocumentPosition(node.querySelector('.find-score')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  expect(await page.locator('.find-results').evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('.find-live-section')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const speak = await page.locator('[data-action="find-voice"]').boundingBox();
+    const search = await page.locator('.find-form [type="submit"]').boundingBox();
+    expect(speak!.y).toBe(search!.y);
+    expect(speak!.x + speak!.width).toBeLessThan(search!.x);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await openSearchOptions(page);
+  await page.locator('#find-query').fill('Romans 8:28');
+  await page.locator('#find-query').press('Enter');
+  await expect(first.locator('.find-kind')).toHaveText('Reference match');
+  await expect(options).toHaveAttribute('open', '');
+  await page.locator('[data-action="meaning-offer"]').click();
+  await expect(page.locator('#meaning-consent-title')).toBeVisible();
+  await expect(options.locator('#meaning-consent-title')).toHaveCount(0);
+  await options.locator('summary').click();
+  await expect(page.locator('[data-action="meaning-download"]')).toBeVisible();
+  await page.locator('[data-action="meaning-cancel"]').click();
+  await expect(page.locator('#find-status')).toContainText('Meaning search was not downloaded');
+  await expect(page.locator('#find-status')).toBeVisible();
+  await expect(options).not.toHaveAttribute('open', '');
+});
 
 interface WaveformProbe {
   streams: MediaStream[];
@@ -1732,6 +1776,7 @@ test('meaning search downloads only after consent, ranks paraphrases and can be 
   await expect(page.locator('#find-status')).toContainText(/found|No verses/);
   await expect(page.locator('.find-score').filter({ hasText: 'Meaning' })).toHaveCount(0);
 
+  await openSearchOptions(page);
   const note = page.locator('.meaning-note');
   await expect(note).toContainText('Turn on meaning search');
   await expect(note).toContainText(/about \d+ MB/);
@@ -1755,6 +1800,7 @@ test('meaning search downloads only after consent, ranks paraphrases and can be 
   const best = page.locator('.find-result').first();
   await expect(best.locator('h3')).toHaveText('Psalm 119:105 · KJV');
   await expect(best.locator('.find-score')).toContainText('Meaning');
+  await expect(best.locator('.find-kind')).toContainText(/related idea/i);
   await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105 · KJV.');
   await page.locator('.find-help summary').click();
   await expect(page.locator('.find-diagram')).toContainText('Meaning (optional download)');
@@ -1764,6 +1810,7 @@ test('meaning search downloads only after consent, ranks paraphrases and can be 
   await page.locator('nav [data-nav="find"]').click();
   await expect(note).toContainText('Meaning search is on');
 
+  await openSearchOptions(page);
   await page.locator('[data-action="meaning-remove"]').click();
   await expect(page.locator('#find-status')).toHaveText('Meaning search was removed from this device.');
   await expect(note).toContainText('Turn on meaning search');
@@ -1774,6 +1821,7 @@ test('meaning search consent passes an accessibility sweep and explains unsuppor
   await page.route('**/meaning.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_MEANING }));
   await page.setViewportSize({ width: 360, height: 800 });
   await openFind(page);
+  await openSearchOptions(page);
   await page.locator('[data-action="meaning-offer"]').click();
   await expect(page.locator('[data-action="meaning-download"]')).toHaveText(/^Download \d+ MB$/);
   for (const colorScheme of ['light', 'dark'] as const) {
@@ -1791,6 +1839,7 @@ test('meaning search consent passes an accessibility sweep and explains unsuppor
 
   await page.addInitScript(() => { delete (window as unknown as { WebAssembly?: unknown }).WebAssembly; });
   await openFind(page);
+  await openSearchOptions(page);
   await page.locator('[data-action="meaning-offer"]').click();
   await expect(page.locator('#find-status')).toContainText('Meaning search is not supported in this browser.');
   await expect(page.locator('#find-status')).toHaveClass(/error/);
@@ -1890,6 +1939,7 @@ test('live suggestions use downloaded meaning search without treating related ve
     .replace(`ordinal: ${PSALM_119_105}`, `ordinal: request.query === 'John 3:16' ? ${john} : ${PSALM_119_105}`);
   await page.route('**/meaning.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: worker }));
   await openFind(page);
+  await openSearchOptions(page);
   await page.locator('[data-action="meaning-offer"]').click();
   await page.locator('[data-action="meaning-download"]').click();
   await expect(page.locator('.meaning-note')).toContainText('Meaning search is on');
@@ -1921,6 +1971,7 @@ test('slow related meaning cannot delay citations or restore suggestions after s
     .replace('}), 100);', '}); }, 1500);');
   await page.route('**/meaning.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: worker }));
   await openFind(page);
+  await openSearchOptions(page);
   await page.locator('[data-action="meaning-offer"]').click();
   await page.locator('[data-action="meaning-download"]').click();
   await expect(page.locator('.meaning-note')).toContainText('Meaning search is on');
@@ -1945,6 +1996,7 @@ test('meaning failures are visible while keyword search and live citations keep 
   const worker = FAKE_MEANING.replace(`{ type: 'hits', hits: [{ ordinal: ${PSALM_119_105}, similarity: 0.8 }] }`, "{ type: 'error', message: 'Meaning search is unavailable. Showing wording matches instead.' }");
   await page.route('**/meaning.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: worker }));
   await openFind(page);
+  await openSearchOptions(page);
   await page.locator('[data-action="meaning-offer"]').click();
   await page.locator('[data-action="meaning-download"]').click();
   await expect(page.locator('.meaning-note')).toContainText('Meaning search is on');
