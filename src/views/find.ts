@@ -196,13 +196,13 @@ export function findView(): string {
       ${meaningActive ? '' : meaningPanel()}
       <p class="small muted">Reference, wording and topic searches work without a model download. Search runs on this device.</p></details>
     ${meaningActive ? meaningPanel() : ''}
-    <p id="find-status" class="load-status${find.status?.error ? ' error' : ''}" role="status" aria-live="polite" tabindex="-1">${e(find.status?.message ?? '')}</p>${loadStatus()}
-    ${results}
     <div class="find-discover">
     <div class="find-chips" aria-label="Examples"><span class="small">Try</span>${EXAMPLES.map(q => `<button class="chip" data-find-query="${e(q)}">${e(q)}</button>`).join('')}</div>
     ${topics()}
     ${history.length ? `<section class="find-history" aria-labelledby="find-history-title"><h2 id="find-history-title" class="small">Recent searches</h2>
       <div class="find-chips">${history.slice(0, 8).map(q => `<button class="chip" data-find-query="${e(q)}">${e(q)}</button>`).join('')}
-      <button class="text-button" data-action="find-clear-history">Clear history</button></div></section>` : ''}</div></section>
+      <button class="text-button" data-action="find-clear-history">Clear history</button></div></section>` : ''}</div>
+    <p id="find-status" class="load-status${find.status?.error ? ' error' : ''}" role="status" aria-live="polite" tabindex="-1">${e(find.status?.message ?? '')}</p>${loadStatus()}
+    ${results}</section>
     <div class="find-live-section">${livePanel()}</div>${diagram()}`;
 }

@@ -1892,8 +1892,7 @@ test('topics can be browsed or asked for and keep their curated order', async ({
   await expect(page.locator('#find-query')).toHaveValue('verses about anxiety and worry');
   await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Philippians 4:6–7 · KJV');
   await expect(page.locator('.find-result').first()).toContainText('Topic');
-  await expect(page.locator('#find-results-title')).toBeFocused();
-  await expect(page.locator('#find-results-title')).toBeInViewport();
+  await expect(page.locator('.find-topics [data-find-query="verses about anxiety and worry"]')).toBeFocused();
   await expect(page.locator('.find-topics')).toHaveAttribute('open', '');
   expect(await page.locator('.find-result').count()).toBeGreaterThan(6);
   await page.locator('#find-query').fill('verses for when I am afraid');
@@ -1903,32 +1902,46 @@ test('topics can be browsed or asked for and keep their curated order', async ({
 });
 
 for (const width of [360, 1440]) {
-  test(`topic selection reveals results once for pointer/keyboard at ${width}px`, async ({ page }) => {
+  test(`repeated topic selections keep results below topics without moving focus or scrolling at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.route('**/meaning.worker*', route => route.fulfill({ contentType: 'text/javascript', body: FAKE_MEANING }));
     await openFind(page);
     if (width === 360) await page.addStyleTag({ content: '.header { position: sticky; top: 0; z-index: 5; background: var(--cp-bg); }' });
+    await openSearchOptions(page);
+    await page.locator('[data-action="meaning-offer"]').click();
+    await page.locator('[data-action="meaning-download"]').click();
+    await expect(page.locator('.meaning-note')).toContainText('Meaning search is on');
+    await page.locator('.find-options summary').click();
     await page.locator('.find-topics summary').click();
-    const topic = page.locator('.find-topics [data-find-query="verses about anxiety and worry"]');
-    if (width === 360) await topic.click();
-    else { await topic.focus(); await page.keyboard.press('Enter'); }
-    const heading = page.locator('#find-results-title');
-    await expect(heading).toBeFocused();
-    await expect(heading).toBeInViewport();
-    await expect(page.locator('.find-result').first()).toBeInViewport();
-    await expect(page.locator('#find-status')).toContainText('verse');
-    const position = await heading.evaluate(node => {
-      const header = document.querySelector('.header')!;
-      return {
-        top: node.getBoundingClientRect().top,
-        headerBottom: ['sticky', 'fixed'].includes(getComputedStyle(header).position) ? header.getBoundingClientRect().bottom : 0,
-      };
-    });
-    expect(position.top).toBeGreaterThanOrEqual(position.headerBottom + 20);
-    expect(position.top).toBeLessThan(position.headerBottom + 40);
-    await page.screenshot({ path: `verification/topic-results-after-${width}.png` });
+    for (const [index, [query, reference]] of [
+      ['anxiety and worry', 'Philippians 4:6–7'],
+      ['fear', 'Isaiah 41:10'],
+      ['peace', 'John 14:27'],
+      ['peace', 'John 14:27'],
+    ].entries()) {
+      const topic = page.locator(`.find-topics [data-find-query="verses about ${query}"]`);
+      await topic.scrollIntoViewIfNeeded();
+      if (index === 1) await topic.focus();
+      const before = await page.evaluate(() => scrollY);
+      if (index === 1) await page.keyboard.press('Enter');
+      else await topic.click();
+      await expect(page.locator('#find-status')).toContainText(`Best match: ${reference} · KJV.`);
+      const position = await page.locator('.find-topics').evaluate(node => ({
+        topicsBottom: node.getBoundingClientRect().bottom,
+        resultsTop: document.querySelector('.find-result')!.getBoundingClientRect().top,
+        beforeResults: Boolean(node.compareDocumentPosition(document.querySelector('.find-results')!) & Node.DOCUMENT_POSITION_FOLLOWING),
+        optionsBeforeTopics: Boolean(document.querySelector('.find-options')!.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING),
+      }));
+      expect(position.beforeResults).toBe(true);
+      expect(position.optionsBeforeTopics).toBe(true);
+      expect(position.resultsTop).toBeGreaterThan(position.topicsBottom);
+      await expect(topic).toBeFocused();
+      expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(2);
+      await expect(page.locator('.find-topics')).toHaveAttribute('open', '');
+    }
     await page.keyboard.press('Tab');
-    await expect(page.locator('.find-result .find-context summary').first()).toBeFocused();
+    await expect(page.locator('.find-topics [data-find-query="verses about grief and comfort"]')).toBeFocused();
   });
 }
 
@@ -1950,7 +1963,7 @@ test('a late topic search cannot move focus from a newer typed query', async ({ 
   await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Romans 8:28 · KJV');
 });
 
-test('background live detections do not scroll back to a focused topic result', async ({ page }) => {
+test('background live detections do not scroll back to an offscreen focused result', async ({ page }) => {
   await page.addInitScript(FAKE_SPEECH);
   await openFind(page);
   await page.locator('[data-action="live-start"]').click();
@@ -1958,8 +1971,9 @@ test('background live detections do not scroll back to a focused topic result', 
   await expect(page.locator('#live-time')).toHaveText(/^00:0\d$/u);
   await page.locator('.find-topics summary').click();
   await page.locator('.find-topics [data-find-query="verses about anxiety and worry"]').click();
-  await expect(page.locator('#find-results-title')).toBeFocused();
-  await page.evaluate(() => scrollBy(0, 300));
+  await expect(page.locator('#find-status')).toContainText('Best match: Philippians 4:6–7');
+  await page.locator('#find-results-title').focus();
+  await page.locator('#find-results-title').evaluate(node => scrollTo(0, node.getBoundingClientRect().top + scrollY + 300));
   await expect(page.locator('#find-results-title')).not.toBeInViewport();
   const before = await page.evaluate(() => scrollY);
   await recognition(page, "window.__recognition.live('Romans eight twenty-eight', true)");
@@ -1969,14 +1983,16 @@ test('background live detections do not scroll back to a focused topic result', 
   await page.locator('[data-action="live-stop"]').click();
 });
 
-test('failed topic searches reveal the accessible error instead of old results', async ({ page }) => {
+test('failed topic searches announce the error below topics without stealing focus', async ({ page }) => {
   await page.route('**/search/**/meta.json', route => route.abort());
   await openFind(page);
   await page.locator('.find-topics summary').click();
   await page.locator('.find-topics [data-find-query="verses about anxiety and worry"]').click();
   await expect(page.locator('#find-status')).toHaveClass(/error/);
-  await expect(page.locator('#find-status')).toBeFocused();
-  await expect(page.locator('#find-status')).toBeInViewport();
+  await expect(page.locator('#find-status')).not.toBeEmpty();
+  await expect(page.locator('#find-status')).toHaveAttribute('role', 'status');
+  expect(await page.locator('.find-topics').evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('#find-status')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await expect(page.locator('.find-topics [data-find-query="verses about anxiety and worry"]')).toBeFocused();
   await expect(page.locator('.find-result')).toHaveCount(0);
 });
 

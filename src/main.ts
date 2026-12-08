@@ -215,7 +215,7 @@ async function findAction(button: HTMLElement): Promise<void> {
   const data = button.dataset;
   if (data.findQuery !== undefined) {
     ui.find.query = data.findQuery;
-    return runSearch(data.findQuery, true);
+    return runSearch(data.findQuery, Boolean(button.closest('.find-live-section')));
   }
   if (data.findTranslation) {
     ui.find.translation = data.findTranslation as BibleTranslation;
