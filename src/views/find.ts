@@ -7,18 +7,18 @@ import { MODELS } from '../voice/models';
 import { EMBEDDING, meaningSize } from '../semantic/models';
 import { TOPICS } from '../search/topic-data';
 
-const STRATEGY: Record<string, string> = { reference: 'Reference', keyword: 'Keywords', meaning: 'Meaning', topic: 'Topic' };
+const STRATEGY: Record<string, string> = { reference: 'Reference match', keyword: 'Keywords (wording similarity)', meaning: 'Meaning (related idea)', topic: 'Topic selection' };
 const TRANSLATIONS = [['webbe', 'WEB British'], ['bsb', 'BSB'], ['kjv', 'KJV']] as const;
 const EXAMPLES = ['lamp for my feet', 'John three sixteen', '1 Cor 13 4', 'the Lord is my shepherd', 'do not be anxious about anything'];
 
 /** A plain-HTML diagram so it reads well with screen readers and in every theme. */
 const diagram = () => `<details class="find-help"><summary>How Find a verse works</summary>
   <ol class="find-diagram" aria-label="How Find a verse works">
-    <li><strong>You type or speak</strong><span>A reference, a remembered phrase, a few words, or a topic such as “verses about anxiety”. Speech becomes text you can check and edit first.</span></li>
+    <li><strong>You type or speak</strong><span>A reference, a remembered phrase, a few words, or a topic such as “verses about anxiety”. A completed spoken phrase searches automatically. The transcript stays editable; change it and press Search to try again.</span></li>
     <li><strong>Three searches</strong><span><b>Reference</b> reads “John three sixteen” or “1 Cor 13 4”. <b>Keywords</b> forgive typos, sound-alike words and old forms such as “thee” and “hath”. <b>Meaning</b> (optional download) finds verses that say the same thing in other words, such as “lamp for my feet”. A topic question also brings Verse Recall’s own list of verses on that topic.</span></li>
     <li><strong>Ranked results</strong><span>Matches are merged. A verse found by more than one search ranks higher. Each shows how it was found.</span></li>
   </ol>
-  <p class="small">Live mode keeps listening, for example during a sermon or Bible study, and lists each verse that is quoted or referenced. It turns each piece of speech into text, runs the reference and keyword searches on it, and keeps only close, in-order quotes. Audio is never stored.</p>
+  <p class="small">Live mode keeps listening, for example during a sermon or Bible study, and lists each verse that is quoted or referenced. It turns each piece of speech into text, runs the reference and keyword searches on it, and keeps only close, in-order quotes. Optional related suggestions use normal search separately; they do not mean the speaker quoted or cited a verse. Audio is never stored.</p>
   <p class="small">Voice: the browser speech service may send audio to its provider (in Chrome, to Google). Private voice runs Whisper on this device after a one-time download, and audio is never uploaded or saved.</p>
   <p class="small">Search runs on this device. The search index is downloaded once (about 0.6 MB), checked for integrity and kept for offline use. Meaning search uses a small embedding model on this device after a one-time download; your words are never sent anywhere. Searches are saved only on this device and in your backups.</p></details>`;
 
@@ -56,7 +56,7 @@ function result(index: number): string {
   const share = typeof navigator.share === 'function' ? `<button data-find-share="${index}" aria-label="Share ${e(shown.reference)}">Share</button>` : '';
   return `<li><article class="find-result" aria-labelledby="${id}">
     <div class="find-result-head"><h3 id="${id}">${e(shown.reference)}</h3>
-    <span class="find-score"><span>${Math.round(f.confidence * 100)}% match</span> · ${f.strategies.map(s => e(STRATEGY[s] ?? s)).join(' + ')}</span></div>
+    <span class="find-score"><span>${Math.round(f.confidence * 100)}% search score</span> · ${f.strategies.map(s => e(STRATEGY[s] ?? s)).join(' + ')}</span></div>
     <blockquote class="find-text">${text}</blockquote>${context}
     <div class="find-actions">
       <button class="primary" data-find-practise="${index}" ${shown.parts.length ? '' : 'disabled'}>Practise</button>
@@ -121,6 +121,22 @@ export function liveList(): string {
   return `<ol id="live-list" class="live-list" aria-label="Verses heard">${items || (phase === 'off' ? '' : '<li class="live-empty muted">No verses yet. They appear here as they are quoted or referenced.</li>')}</ol>`;
 }
 
+/** Only the latest completed segment is shown; suggestions never join the detected-verse list. */
+export function relatedList(): string {
+  const live = ui.find.live;
+  return `<div id="live-related-results">${live.related ? `<h3 class="small">Related suggestions — not quotations</h3>
+    <p class="small" role="status" aria-live="polite">${e(live.relatedStatus || 'Suggestions will appear after the next completed speech. No extra models are downloaded.')}</p>
+    <ol class="live-list" aria-label="Related verse suggestions">${live.suggestions.map(s => `<li>
+      <div class="live-item-head"><strong>${e(s.shown.reference)}</strong><span class="live-how">${s.found.strategies.map(strategy => e(STRATEGY[strategy])).join(' + ')} · ${clock(s.at * 1000)}</span></div>
+      <p class="small muted">Search speech: “${e(s.heard)}”</p>
+      <blockquote class="find-text">${e(s.shown.parts.map(p => p.text).join(''))}</blockquote>
+      <button type="button" data-find-query="${e(s.shown.reference.replace('–', '-'))}" aria-label="Show verse: suggested ${e(s.shown.reference)}">Show verse</button>
+    </li>`).join('')}</ol>` : ''}</div>`;
+}
+
+const relatedControl = () => `<button type="button" class="text-button" data-action="live-related" aria-pressed="${ui.find.live.related}">Related suggestions: ${ui.find.live.related ? 'on' : 'off'}</button>
+  <p class="small muted">Opt in to search completed speech for related verses, separately from quotations. Uses keywords and topics; meaning only if you have downloaded it. Suggestions stay in memory, not search history, unless you open one.</p>`;
+
 /** Live mode: an offer, a consent note for the browser speech service, or the listening indicator and list. */
 function livePanel(): string {
   const live = ui.find.live;
@@ -135,11 +151,11 @@ function livePanel(): string {
       · <span id="live-time">${live.phase === 'on' ? clock(Date.now() - live.started) : 'starting'}</span> · audio is never stored</p>
     <button type="button" class="primary" data-action="live-stop">Stop live listening</button></div>
     <p class="small muted" id="live-heard"></p><p class="small" id="live-working"></p>
-    ${liveList()}</section>`;
+    ${liveList()}${relatedControl()}${relatedList()}</section>`;
   return `<section class="live-panel" aria-labelledby="live-offer-title"><h2 id="live-offer-title" class="small">Live mode</h2>
     <p class="small">Listening to a sermon or Bible study? Live mode lists each verse that is quoted or referenced. ${model
       ? 'It uses private voice on this device.' : 'It uses your browser’s speech service.'} Audio is never stored.</p>
-    <button type="button" data-action="live-start">Start live listening</button>${list}</section>`;
+    <button type="button" data-action="live-start">Start live listening</button>${relatedControl()}${list}${relatedList()}</section>`;
 }
 
 const topics = () => `<details class="find-topics"><summary>Browse topics</summary>
@@ -153,7 +169,7 @@ export function findView(): string {
     : find.found.length === 0 ? '<p class="empty-state">No verses matched. Try fewer words, a different phrase, or a reference such as “Romans 8:28”.</p>'
     : `<ol class="find-results" aria-label="Search results">${find.found.map((_, i) => result(i)).join('')}</ol>`;
   return `<header class="page-head"><p class="eyebrow">FIND A VERSE</p><h1 id="page-title" tabindex="-1">What do you remember?</h1>
-    <p class="muted">Type or speak a reference, a phrase you half-remember, or a few words. Verse Recall searches the WEB British, BSB and KJV on this device.</p></header>
+    <p class="muted">Type or speak a reference, a phrase you half-remember, or a few words. Completed speech searches automatically; you can edit it and search again. Verse Recall searches the WEB British, BSB and KJV on this device.</p></header>
     <form class="find-form" role="search" aria-label="Find a verse" data-find-form>
       <label for="find-query">Words, phrase or reference</label>
       <div class="find-row"><input id="find-query" type="search" name="q" autocomplete="off" spellcheck="false" maxlength="200" value="${e(find.query)}" placeholder="For example, a lamp for my feet">
@@ -168,5 +184,6 @@ export function findView(): string {
     <div class="find-toolbar"><div class="segmented" role="group" aria-label="Show results in">${TRANSLATIONS.map(([id, name]) =>
       `<button data-find-translation="${id}" aria-pressed="${find.translation === id}">${name}</button>`).join('')}</div></div>
     <p id="find-status" class="load-status${find.status?.error ? ' error' : ''}" role="status" aria-live="polite">${e(find.status?.message ?? '')}</p>${loadStatus()}
+    ${find.found?.length ? '<p class="small muted">Search scores rank possible matches, not the probability of a quotation. Wording similarity and related meaning do not prove a verse was quoted.</p>' : ''}
     ${results}${diagram()}`;
 }

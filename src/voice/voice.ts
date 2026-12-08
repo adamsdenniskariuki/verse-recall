@@ -57,8 +57,10 @@ export function listenWithBrowser(hooks: VoiceHooks): Listening {
   let heard = '';
   let finished = false;
   recognition.onresult = event => {
-    heard = Array.from(event.results, result => result[0].transcript).join('').replace(/\s+/g, ' ').trim();
-    hooks.interim(heard);
+    if (finished) return;
+    const results = Array.from(event.results);
+    heard = results.filter(result => result.isFinal).map(result => result[0].transcript).join(' ').replace(/\s+/g, ' ').trim();
+    hooks.interim(results.map(result => result[0].transcript).join(' ').replace(/\s+/g, ' ').trim());
   };
   recognition.onerror = event => {
     if (finished) return;

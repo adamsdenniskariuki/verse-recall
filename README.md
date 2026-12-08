@@ -64,7 +64,13 @@ flowchart LR
 
 ### Voice input
 
-Tap **Speak**; the words appear in the search box to check and edit before searching. The
+Tap **Speak**; the words appear in the search box and a completed phrase searches automatically
+when the browser finishes listening (pause or tap **Stop**). Private voice searches after you
+tap **Stop**, or its 30-second limit. Interim words do not trigger searches. The transcript stays
+editable: correct it and press **Search** to try again. New searches, edits and leaving Find
+discard stale results; leaving Find also cancels pending voice input. Search labels separate
+reference matches, wording similarity, related meanings and curated topics. Scores rank matches;
+they are not quotation probabilities, and keyword similarity is not proof of quotation. The
 microphone is requested only then, and audio is never saved. Choose the engine under
 **Settings → Voice input** (stored locally and in backups; older saves default to the browser):
 
@@ -121,6 +127,14 @@ setting changes. Audio is never stored; heard words stay only in memory.
   parser; quotes are found by keyword search over overlapping 12-word windows, keeping verses whose
   words appear in order (typos and sound-alikes allowed) in WEB British, BSB or KJV wording. Each
   verse is reported once, and near-identical parallel verses are folded together.
+- **Related suggestions** are a separate, opt-in mode (off on page load). It searches the latest
+  completed speech with the same keyword/topic ranking and, only if already downloaded, meaning
+  search. Up to three suggestions with verified Bible text appear in their own **not quotations**
+  panel, never in the quoted/referenced list. No meaning model is enabled or downloaded by this
+  switch. New speech replaces suggestions; switching them off discards them. These transcripts and
+  suggestions stay in memory, not backups or recent searches, unless you explicitly open a verse.
+  Detection is conservative but still depends on transcription accuracy; neither detection nor
+  suggestions can reliably establish a speaker's intended citation.
 
 ## Run locally
 

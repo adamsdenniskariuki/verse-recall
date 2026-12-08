@@ -25,11 +25,14 @@ export async function refreshMeaning(host: VoiceHost): Promise<void> {
   } catch { /* The note simply offers the download. */ }
 }
 
-/** Verses close in meaning to the query, or none when meaning search is not downloaded or fails. */
-export async function meaningHits(query: string, preparing: () => void): Promise<MeaningHit[]> {
+/** Verses close in meaning to the query, or none when meaning search is not downloaded. */
+export async function meaningHits(query: string, preparing: () => void, failed: (message: string) => void): Promise<MeaningHit[]> {
   if (!ui.find.meaning.downloaded || ui.find.meaning.phase === 'downloading') return [];
   try { return await (await runtime()).searchMeaning(query, 12, preparing); }
-  catch { return []; }
+  catch (error) {
+    failed(error instanceof Error ? error.message : 'Meaning search failed. Showing keyword and reference matches instead.');
+    return [];
+  }
 }
 
 /** Updates the progress bar in place, so the page is not re-rendered for every chunk. */

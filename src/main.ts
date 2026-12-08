@@ -14,7 +14,7 @@ import { library, progress, review, today } from './views/home';
 import { plansView } from './views/plans';
 import { findView } from './views/find';
 import { refreshVoice, stopVoice, voiceAction, type VoiceHost } from './find-voice';
-import { liveAction, showDetection, stopLive, type LiveHost } from './find-live';
+import { clearRelated, liveAction, showDetection, stopLive, type LiveHost } from './find-live';
 import { meaningAction, meaningHits, refreshMeaning } from './find-meaning';
 import { listenLabel, practice } from './views/practice';
 import { earnedBadges, recordPractice } from './journey';
@@ -48,7 +48,7 @@ Object.assign(ui, {
   reward: null,
   tourInvite: !tourSeen && !loaded.state.run && Object.keys(loaded.state.progress).length === 0,
   find: { query: '', translation: planTranslation(loaded.state.preferences.translation), busy: false, status: null, found: null, shown: [], voice: { phase: 'idle', progress: 0, downloaded: null }, meaning: { phase: 'idle', progress: 0, downloaded: null },
-    live: { phase: 'off', started: 0, detections: [] } },
+    live: { phase: 'off', started: 0, detections: [], related: false, suggestions: [], relatedStatus: '' } },
 });
 const media = matchMedia('(prefers-color-scheme: dark)');
 
@@ -117,7 +117,7 @@ function go(view: View): void {
     void findRuntime().then(m => m.preload()).catch(() => undefined);
     void refreshVoice(voiceHost);
     void refreshMeaning(voiceHost);
-  } else { stopVoice(); stopLive(); }
+  } else { stopVoice(); stopLive(); cancelSearch(); }
 }
 /** Re-renders and puts focus back on the same control, so typing and keyboard use are not interrupted. */
 function renderKeepingFocus(): void {
@@ -146,28 +146,44 @@ function findStatus(message: string, error = false): void {
   node.textContent = '';
   setTimeout(() => { if (node.isConnected) node.textContent = message; }, 60);
 }
-const voiceHost: VoiceHost = { status: findStatus, render: renderKeepingFocus };
-const liveHost: LiveHost = { ...voiceHost, search: query => { ui.find.query = query; void runSearch(query); } };
+const voiceHost: VoiceHost = { status: findStatus, render: renderKeepingFocus, search: query => { void runSearch(query); } };
+const liveHost: LiveHost = voiceHost;
 const failure = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
+let searchRun = 0;
+function cancelSearch(): void {
+  searchRun++;
+  if (ui.find.busy) ui.find.status = { message: 'Search cancelled. Press Search to try again.', error: false };
+  ui.find.busy = false;
+}
 async function runSearch(query: string): Promise<void> {
+  stopVoice();
+  const mine = ++searchRun;
   const q = query.trim();
   ui.find.query = query;
+  ui.find.busy = false;
   if (!q) return findStatus('Type a few words, a phrase or a reference to search.', true);
-  if (ui.find.busy) return;
   ui.find.busy = true;
+  const translation = ui.find.translation;
   findStatus(`Searching for “${q}”…`);
   try {
     const runtime = await findRuntime();
-    const translation = ui.find.translation;
-    const meaning = await meaningHits(q, () => findStatus('Starting meaning search on this device…'));
+    let warning = '';
+    const meaning = await meaningHits(q,
+      () => { if (mine === searchRun) findStatus('Starting meaning search on this device…'); },
+      message => { warning = message; });
+    if (mine !== searchRun) return;
     const found = await runtime.search(q, translation, meaning);
-    ui.find.shown = await runtime.show(found, translation);
+    const shown = await runtime.show(found, translation);
+    if (mine !== searchRun) return;
+    ui.find.shown = shown;
     ui.find.found = found;
     ui.state.searches = rememberSearch(ui.state.searches, q);
     persist();
     ui.find.busy = false;
-    findStatus(found.length ? `${plural(found.length, 'verse')} found. Best match: ${ui.find.shown[0].reference}.` : `No verses matched “${q}”.`);
+    const message = found.length ? `${plural(found.length, 'verse')} found. Best match: ${shown[0].reference}.` : `No verses matched “${q}”.`;
+    findStatus(warning ? `${warning} ${message}` : message, Boolean(warning));
   } catch (error) {
+    if (mine !== searchRun) return;
     ui.find.busy = false;
     findStatus(failure(error, 'Search failed. Please try again.'), true);
   }
@@ -189,12 +205,17 @@ async function findAction(button: HTMLElement): Promise<void> {
   }
   if (data.findTranslation) {
     ui.find.translation = data.findTranslation as BibleTranslation;
+    clearRelated();
+    if (ui.find.busy) return runSearch(ui.find.query);
     const name = TRANSLATION_NAMES[ui.find.translation];
     if (!ui.find.found?.length) return findStatus(`Results will show in the ${name}.`);
+    const mine = ++searchRun;
     try {
-      ui.find.shown = await (await findRuntime()).show(ui.find.found, ui.find.translation);
+      const shown = await (await findRuntime()).show(ui.find.found, ui.find.translation);
+      if (mine !== searchRun) return;
+      ui.find.shown = shown;
       findStatus(`Showing results in the ${name}.`);
-    } catch (error) { findStatus(failure(error, 'This translation could not be loaded.'), true); }
+    } catch (error) { if (mine === searchRun) findStatus(failure(error, 'This translation could not be loaded.'), true); }
     return;
   }
   const index = Number(data.findPractise ?? data.findAdd ?? data.findOpen ?? data.findCopy ?? data.findShare);
@@ -352,7 +373,10 @@ app.addEventListener('click', event => {
   if (action?.startsWith('live-')) return void liveAction(action, liveHost);
   if (button.dataset.liveShow !== undefined) return showDetection(Number(button.dataset.liveShow), liveHost);
   if (action === 'find-voice' && ui.find.live.phase !== 'off') return findStatus('Stop live listening first, then use the microphone button.', true);
-  if (action === 'find-voice' || action?.startsWith('voice-')) return void voiceAction(action, voiceHost);
+  if (action === 'find-voice' || action?.startsWith('voice-')) {
+    if (action === 'find-voice' && ui.find.voice.phase === 'idle') cancelSearch();
+    return void voiceAction(action, voiceHost);
+  }
   if (action?.startsWith('meaning-')) return void meaningAction(action, voiceHost);
   if (Object.keys(button.dataset).some(key => key.startsWith('find'))) return void findAction(button);
   if (action === 'find-clear-history') {
@@ -490,7 +514,13 @@ app.addEventListener('submit', event => {
 });
 app.addEventListener('input', event => {
   const target = event.target;
-  if (target instanceof HTMLInputElement && target.id === 'find-query') ui.find.query = target.value;
+  if (target instanceof HTMLInputElement && target.id === 'find-query') {
+    const interrupted = ui.find.busy || ['listening', 'preparing', 'transcribing'].includes(ui.find.voice.phase);
+    stopVoice();
+    cancelSearch();
+    ui.find.query = target.value;
+    if (interrupted) findStatus('Search changed. Press Search when you are ready.');
+  }
   if (target instanceof HTMLTextAreaElement && target.id === 'answer' && ui.state.run) {
     ui.state.run.answer = target.value;
     persist();

@@ -34,6 +34,10 @@ export interface LiveState {
   started: number;
   /** Verses heard so far, oldest first. */
   detections: LiveItem[];
+  /** Opt-in suggestions for the latest completed segment, never treated as detections or saved. */
+  related: boolean;
+  suggestions: { found: FoundVerse; shown: ShownVerse; heard: string; at: number }[];
+  relatedStatus: string;
 }
 export interface LiveItem extends Detection { reference: string }
 /** Meaning search: idle (used automatically once downloaded), asking to download, or downloading. */

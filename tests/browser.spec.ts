@@ -1205,14 +1205,16 @@ test('find a verse by voice with the browser speech service', async ({ page }) =
   expect(await axeViolations(page)).toEqual([]);
   await recognition(page, "window.__recognition.say('John three')");
   await expect(page.locator('#find-query')).toHaveValue('John three');
+  await expect(page.locator('.find-result')).toHaveCount(0);
   await recognition(page, "window.__recognition.say('John three sixteen', true)");
   await mic.click();
-  await expect(page.locator('#find-status')).toHaveText('Heard “John three sixteen”. Edit it if needed, then press Search.');
+  await expect(page.locator('#find-status')).toContainText('Best match: John 3:16.');
   await expect(page.locator('#find-query')).toBeFocused();
   await expect(page.locator('.voice-live')).toHaveCount(0);
-  await expect(page.locator('.find-result')).toHaveCount(0);
-  await page.locator('#find-query').press('Enter');
   await expect(page.locator('.find-result').first().locator('h3')).toHaveText('John 3:16');
+  await page.locator('#find-query').fill('Romans 8:28');
+  await page.locator('#find-query').press('Enter');
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Romans 8:28');
 
   await page.locator('#find-query').fill('kept');
   await mic.click();
@@ -1244,6 +1246,58 @@ test('find a verse explains when the browser has no speech service', async ({ pa
   await expect(page.locator('#find-status')).toContainText('Choose private voice in Settings, or type instead.');
   await page.locator('.voice-note [data-action="preferences"]').click();
   await expect(page.locator('#voice')).toBeVisible();
+});
+
+test('unfinished and cancelled speech never starts a search or overwrites edits', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  await openFind(page);
+  const mic = page.locator('[data-action="find-voice"]');
+  await mic.click();
+  await expect(mic).toHaveAccessibleName('Stop listening');
+  await recognition(page, "window.__recognition.say('John three')");
+  await recognition(page, 'window.__recognition.stop()');
+  await expect(page.locator('#find-status')).toContainText('Nothing was heard');
+  await expect(page.locator('.find-result')).toHaveCount(0);
+  await expect(page.locator('.find-history')).toHaveCount(0);
+
+  await mic.click();
+  await expect(mic).toHaveAccessibleName('Stop listening');
+  await recognition(page, "window.__recognition.say('John three')");
+  await page.locator('#find-query').fill('Romans 8:28');
+  await recognition(page, "window.__recognition.say('John three sixteen', true); window.__recognition.stop()");
+  await expect(page.locator('#find-query')).toHaveValue('Romans 8:28');
+  await expect(mic).toHaveAccessibleName('Speak your search');
+  await expect(page.locator('.find-result')).toHaveCount(0);
+
+  await mic.click();
+  await expect(mic).toHaveAccessibleName('Stop listening');
+  await page.locator('nav [data-nav="today"]').click();
+  await recognition(page, "window.__recognition.say('John three sixteen', true); window.__recognition.stop()");
+  await page.locator('nav [data-nav="find"]').click();
+  await expect(page.locator('.find-history')).toHaveCount(0);
+  await expect(page.locator('#find-query')).toHaveValue('Romans 8:28');
+});
+
+test('a newer search wins over a slow spoken search and stale searches are not saved', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  let requested!: () => void;
+  const started = new Promise<void>(resolve => { requested = resolve; });
+  await page.route('**/webbe/JOH-3.json', async route => { requested(); await waiting; await route.continue(); });
+  await openFind(page);
+  await page.locator('[data-action="find-voice"]').click();
+  await expect(page.locator('[data-action="find-voice"]')).toHaveAccessibleName('Stop listening');
+  await recognition(page, "window.__recognition.say('John three sixteen', true); window.__recognition.stop()");
+  await started;
+  await page.locator('#find-query').fill('Romans 8:28');
+  await page.locator('#find-query').press('Enter');
+  await expect(page.locator('#find-status')).toContainText('Best match: Romans 8:28.');
+  release();
+  await page.waitForLoadState('networkidle');
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Romans 8:28');
+  await expect(page.locator('#find-query')).toHaveValue('Romans 8:28');
+  await expect(page.locator('.find-history')).not.toContainText('John three sixteen');
 });
 
 test.describe('private voice', () => {
@@ -1281,18 +1335,20 @@ test.describe('private voice', () => {
     await expect(mic).toBeFocused();
     await expect(page.locator('.voice-note')).toContainText('Downloaded and available offline.');
 
+    // Warm verified search content; the dev server has no offline service worker.
+    await page.locator('#find-query').fill('a lamp unto my feet');
+    await page.locator('#find-query').press('Enter');
+    await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105.');
     await context.setOffline(true);
     await mic.click();
     await expect(page.locator('#find-status')).toContainText('Recording on this device');
     await expect(page.locator('.voice-live')).toContainText('Recording on this device · audio is never saved');
     await page.waitForTimeout(600);
     await mic.click();
-    await expect(page.locator('#find-status')).toHaveText('Heard “a lamp unto my feet”. Edit it if needed, then press Search.');
+    await expect(page.locator('#find-status')).toContainText('Best match: Psalm 119:105.');
     await expect(page.locator('#find-query')).toHaveValue('a lamp unto my feet');
     expect(network).toEqual([]);
-    // The dev server has no service worker to serve the search index offline; the Pages suite covers offline search.
     await context.setOffline(false);
-    await page.locator('#find-query').press('Enter');
     await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Psalm 119:105');
 
     await page.locator('[data-action="voice-remove"]').click();
@@ -1327,6 +1383,35 @@ test.describe('private voice', () => {
     await expect(page.locator('#find-status')).toContainText('Microphone access is blocked');
     await expect(page.locator('#find-status')).toHaveClass(/error/);
     await expect(page.locator('[data-action="find-voice"]')).toBeFocused();
+  });
+
+  test('leaving Find cancels voice even when microphone permission is still pending', async ({ page }) => {
+    await page.route('**/whisper.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_WHISPER }));
+    await page.addInitScript(() => {
+      const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      const w = window as unknown as { allowMicrophone?: () => void; microphoneStream?: MediaStream };
+      navigator.mediaDevices.getUserMedia = constraints => new Promise(resolve => {
+        w.allowMicrophone = () => { void get(constraints).then(stream => { w.microphoneStream = stream; resolve(stream); }); };
+      });
+    });
+    await openFind(page);
+    await preferences(page);
+    await page.locator('#voice').selectOption('tiny');
+    await closePreferences(page);
+    await page.locator('[data-action="find-voice"]').click();
+    await page.locator('[data-action="voice-download"]').click();
+    await expect(page.locator('#find-status')).toContainText('Private voice is ready');
+    await page.locator('[data-action="find-voice"]').click();
+    await page.waitForFunction(() => Boolean((window as unknown as { allowMicrophone?: () => void }).allowMicrophone));
+    await page.locator('nav [data-nav="today"]').click();
+    await page.evaluate(() => (window as unknown as { allowMicrophone: () => void }).allowMicrophone());
+    await expect.poll(() => page.evaluate(() =>
+      (window as unknown as { microphoneStream?: MediaStream }).microphoneStream?.getTracks().every(track => track.readyState === 'ended')
+    )).toBe(true);
+    await page.locator('nav [data-nav="find"]').click();
+    await expect(page.locator('[data-action="find-voice"]')).toHaveAccessibleName('Speak your search');
+    await expect(page.locator('.find-history')).toHaveCount(0);
+    await expect(page.locator('.voice-live')).toHaveCount(0);
   });
 });
 
@@ -1468,6 +1553,124 @@ test('topics can be browsed or asked for and keep their curated order', async ({
   await page.locator('#find-query').fill('verses for when I am afraid');
   await page.locator('#find-query').press('Enter');
   await expect(page.locator('.find-result').first()).toContainText('Topic');
+});
+
+test('live related suggestions are opt-in, separate from citations and use no unrequested model', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  await page.route('**/meaning.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE_MEANING }));
+  await openFind(page);
+  const toggle = page.locator('[data-action="live-related"]');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('[data-action="live-start"]').click();
+  await page.locator('[data-action="live-agree"]').click();
+  await expect(page.locator('#live-time')).toHaveText(/^00:0\d$/u);
+  await recognition(page, "window.__recognition.live('Romans eight twenty-eight', true)");
+  await expect(page.locator('#live-list li')).toContainText('Romans 8:28');
+  await expect(page.locator('#live-related-results')).toBeEmpty();
+
+  await toggle.click();
+  await recognition(page, "window.__recognition.live('verses about anxiety', true)");
+  const suggestions = page.getByRole('list', { name: 'Related verse suggestions' });
+  await expect(suggestions.locator('li')).not.toHaveCount(0);
+  expect(await suggestions.locator('li').count()).toBeLessThanOrEqual(3);
+  await expect(suggestions).toContainText('Topic selection');
+  await expect(suggestions).not.toContainText('Meaning (related idea)');
+  await expect(suggestions.locator('blockquote').first()).not.toBeEmpty();
+  await expect(page.locator('#live-related-results')).toContainText('not quotations');
+  await expect(page.locator('.meaning-note')).toContainText('Turn on meaning search');
+  await expect(page.locator('.find-history')).toHaveCount(0);
+  expect(await axeViolations(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('.live-panel').screenshot({ path: 'verification/live-related-panel.png' });
+
+  await suggestions.locator('button').first().click();
+  await expect(page.locator('.find-result').first()).toBeVisible();
+  await expect(page.locator('.find-history')).not.toContainText('verses about anxiety');
+  await toggle.click();
+  await expect(page.locator('#live-related-results')).toBeEmpty();
+  await expect(page.locator('#live-list li')).toContainText('Romans 8:28');
+  await page.locator('[data-action="live-stop"]').click();
+});
+
+test('live suggestions use downloaded meaning search without treating related verses as quotes', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  const john = loadIndex().table.ordinal('JOH', 3, 16)!;
+  const worker = FAKE_MEANING
+    .replace("postMessage({ type: 'preparing' });", "console.info('meaning search started: ' + request.query); postMessage({ type: 'preparing' });")
+    .replace(`ordinal: ${PSALM_119_105}`, `ordinal: request.query === 'John 3:16' ? ${john} : ${PSALM_119_105}`);
+  await page.route('**/meaning.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: worker }));
+  await openFind(page);
+  await page.locator('[data-action="meaning-offer"]').click();
+  await page.locator('[data-action="meaning-download"]').click();
+  await expect(page.locator('.meaning-note')).toContainText('Meaning search is on');
+  await page.locator('[data-action="live-related"]').click();
+  await page.locator('[data-action="live-start"]').click();
+  await page.locator('[data-action="live-agree"]').click();
+  await expect(page.locator('#live-time')).toHaveText(/^00:0\d$/u);
+  const searching = page.waitForEvent('console', message => message.text() === 'meaning search started: arrogance comes before a downfall');
+  await recognition(page, "window.__recognition.live('arrogance comes before a downfall', true)");
+  await searching;
+  // Live and manual searches share one worker; their replies must not get mixed up.
+  await page.locator('#find-query').fill('John 3:16');
+  await page.locator('#find-query').press('Enter');
+  const suggestions = page.getByRole('list', { name: 'Related verse suggestions' });
+  await expect(suggestions).toContainText('Psalm 119:105');
+  await expect(suggestions).toContainText('Meaning (related idea)');
+  await expect(page.locator('#live-list')).not.toContainText('Psalm 119:105');
+  await expect(page.locator('#find-status')).toContainText('Best match: John 3:16.');
+  await expect(page.locator('.find-result').filter({ hasText: 'Psalm 119:105' })).toHaveCount(0);
+  await expect(page.locator('.find-history')).not.toContainText('arrogance comes before a downfall');
+  await page.locator('[data-action="live-stop"]').click();
+});
+
+test('slow related meaning cannot delay citations or restore suggestions after switching them off', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  const worker = FAKE_MEANING
+    .replace("postMessage({ type: 'preparing' });", "console.info('meaning started'); postMessage({ type: 'preparing' });")
+    .replace("setTimeout(() => postMessage({ type: 'hits', hits:", "setTimeout(() => { console.info('meaning finished'); postMessage({ type: 'hits', hits:")
+    .replace('}), 100);', '}); }, 1500);');
+  await page.route('**/meaning.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: worker }));
+  await openFind(page);
+  await page.locator('[data-action="meaning-offer"]').click();
+  await page.locator('[data-action="meaning-download"]').click();
+  await expect(page.locator('.meaning-note')).toContainText('Meaning search is on');
+  await page.locator('[data-action="live-related"]').click();
+  await page.locator('[data-action="live-start"]').click();
+  await page.locator('[data-action="live-agree"]').click();
+  await expect(page.locator('#live-time')).toHaveText(/^00:0\d$/u);
+  const started = page.waitForEvent('console', message => message.text() === 'meaning started');
+  const finished = page.waitForEvent('console', message => message.text() === 'meaning finished');
+  await recognition(page, "window.__recognition.live('arrogance comes before a downfall', true)");
+  await started;
+  await page.locator('[data-action="live-related"]').click();
+  await recognition(page, "window.__recognition.live('Romans eight twenty-eight', true)");
+  await expect(page.locator('#live-list')).toContainText('Romans 8:28', { timeout: 1000 });
+  await finished;
+  await expect(page.locator('#live-related-results')).toBeEmpty();
+  await page.locator('[data-action="live-stop"]').click();
+});
+
+test('meaning failures are visible while keyword search and live citations keep working', async ({ page }) => {
+  await page.addInitScript(FAKE_SPEECH);
+  const worker = FAKE_MEANING.replace(`{ type: 'hits', hits: [{ ordinal: ${PSALM_119_105}, similarity: 0.8 }] }`, "{ type: 'error', message: 'Meaning search is unavailable. Showing wording matches instead.' }");
+  await page.route('**/meaning.worker*', route => route.fulfill({ status: 200, contentType: 'text/javascript', body: worker }));
+  await openFind(page);
+  await page.locator('[data-action="meaning-offer"]').click();
+  await page.locator('[data-action="meaning-download"]').click();
+  await expect(page.locator('.meaning-note')).toContainText('Meaning search is on');
+  await page.locator('#find-query').fill('lamp for my feet');
+  await page.locator('#find-query').press('Enter');
+  await expect(page.locator('#find-status')).toContainText('Meaning search is unavailable');
+  await expect(page.locator('#find-status')).toHaveClass(/error/);
+  await expect(page.locator('.find-result').first().locator('h3')).toHaveText('Psalm 119:105');
+  await page.locator('[data-action="live-related"]').click();
+  await page.locator('[data-action="live-start"]').click();
+  await page.locator('[data-action="live-agree"]').click();
+  await expect(page.locator('#live-time')).toHaveText(/^00:0\d$/u);
+  await recognition(page, "window.__recognition.live('Romans eight twenty-eight', true)");
+  await expect(page.locator('#live-list')).toContainText('Romans 8:28');
+  await expect(page.locator('#live-related-results')).toContainText('Meaning search is unavailable');
+  await page.locator('[data-action="live-stop"]').click();
 });
 
 test('live mode lists verses quoted or referenced while listening', async ({ page }) => {

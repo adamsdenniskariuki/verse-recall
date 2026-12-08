@@ -1,16 +1,14 @@
 // Live mode for Find a verse: listens continuously and lists verses that are quoted or referenced.
 // Audio is never stored. The speech engines and detector load only when live mode starts.
 import { loadBibleEdition, readBibleChapter } from './bible-catalog';
+import { meaningHits } from './find-meaning';
 import { privateModel, privateSize, stopVoice, type VoiceHost } from './find-voice';
 import type { LiveDetector } from './live/detect';
 import { ui, type LiveItem } from './ui';
 import type { Listening, LiveHooks } from './voice/voice';
-import { clock, liveList } from './views/find';
+import { clock, liveList, relatedList } from './views/find';
 
-export interface LiveHost extends VoiceHost {
-  /** Runs a search, as if it had been typed. */
-  search(query: string): void;
-}
+export type LiveHost = VoiceHost;
 
 /** Live mode stops itself after 90 minutes, so a forgotten tab does not keep listening. */
 export const LIVE_LIMIT_MS = 90 * 60_000;
@@ -18,6 +16,14 @@ export const LIVE_LIMIT_MS = 90 * 60_000;
 let session: Listening | null = null;
 let ticker: ReturnType<typeof setInterval> | undefined;
 let run = 0;
+let relatedRun = 0;
+
+/** Discards pending suggestions, for example when their display translation changes. */
+export function clearRelated(): void {
+  relatedRun++;
+  ui.find.live.suggestions = [];
+  ui.find.live.relatedStatus = '';
+}
 
 const focus = (selector: string) => document.querySelector<HTMLElement>(selector)?.focus();
 const setText = (selector: string, text: string) => { const node = document.querySelector(selector); if (node) node.textContent = text; };
@@ -25,18 +31,23 @@ const setText = (selector: string, text: string) => { const node = document.quer
 /** Stops listening at once, for example when leaving Find or changing the voice setting. The list is kept. */
 export function stopLive(): void {
   run++;
+  relatedRun++;
   clearInterval(ticker);
   session?.cancel();
   session = null;
   ui.find.live.phase = 'off';
+  if (!ui.find.live.suggestions.length) ui.find.live.relatedStatus = '';
 }
 
 function finish(host: LiveHost, message: string, error = false): void {
   const live = ui.find.live;
   if (live.phase === 'off') return;
+  run++;
+  relatedRun++;
   clearInterval(ticker);
   session = null;
   live.phase = 'off';
+  if (!live.suggestions.length) live.relatedStatus = '';
   host.render();
   host.status(message, error);
   focus('[data-action="live-start"]');
@@ -50,6 +61,40 @@ const summary = () => {
 function showList(): void {
   const list = document.querySelector('#live-list');
   if (list) list.outerHTML = liveList();
+}
+
+function showRelated(): void {
+  const list = document.querySelector('#live-related-results');
+  if (list) list.outerHTML = relatedList();
+}
+
+/** Reuses normal search, but never saves sermon transcripts or calls a suggestion a quotation. */
+async function suggest(segment: string, at: number, mine: number, latest: number): Promise<void> {
+  const live = ui.find.live;
+  const translation = ui.find.translation;
+  const current = () => mine === run && latest === relatedRun && live.related;
+  if (!current()) return;
+  live.suggestions = [];
+  live.relatedStatus = 'Finding related verses for the latest completed speech…';
+  showRelated();
+  try {
+    const search = await import('./search/find');
+    let warning = '';
+    const meaning = await meaningHits(segment, () => undefined, message => { warning = message; });
+    if (!current()) return;
+    const found = (await search.search(segment, translation, meaning)).slice(0, 3);
+    const shown = await search.show(found, translation);
+    if (!current()) return;
+    live.suggestions = found.flatMap((f, i) => shown[i].parts.length ? [{ found: f, shown: shown[i], heard: segment.slice(-200), at }] : []);
+    live.relatedStatus = warning || (live.suggestions.length
+      ? 'Suggestions for the latest completed speech. These are not detected quotations.'
+      : 'No related verses with available text matched the latest completed speech.');
+    showRelated();
+  } catch (error) {
+    if (!current()) return;
+    live.relatedStatus = error instanceof Error ? error.message : 'Related verses could not load. Check your connection and try again.';
+    showRelated();
+  }
 }
 
 async function begin(host: LiveHost): Promise<void> {
@@ -74,12 +119,16 @@ async function begin(host: LiveHost): Promise<void> {
   }
   if (mine !== run) return;
   let pending = Promise.resolve();
+  let relatedPending = Promise.resolve();
   const seconds = () => Math.floor((Date.now() - live.started) / 1000);
   const hooks: LiveHooks = {
     text: segment => {
+      if (mine !== run || !segment.trim()) return;
       const at = seconds();
+      const latest = ++relatedRun;
       setText('#live-heard', `Heard: “${segment}”`);
       pending = pending.then(async () => {
+        if (mine !== run) return;
         const found = await detector.add(segment, at);
         if (mine !== run) return;
         for (const d of found) {
@@ -89,20 +138,24 @@ async function begin(host: LiveHost): Promise<void> {
           showList();
           host.status(`Heard ${item.reference} (${d.how === 'quote' ? 'quoted' : 'referenced'}).`);
         }
-      }).catch(() => undefined);
+      }).catch(error => {
+        if (mine === run) host.status(error instanceof Error ? error.message : 'This piece of speech could not be checked for verses. Listening continues.', true);
+      });
+      if (live.related) relatedPending = relatedPending.then(() => suggest(segment, at, mine, latest));
     },
-    interim: text => { if (text) setText('#live-heard', `Hearing: “${text}”`); },
-    working: busy => setText('#live-working', busy ? 'Turning speech into text on this device…' : ''),
+    interim: text => { if (mine === run && text) setText('#live-heard', `Hearing: “${text}”`); },
+    working: busy => { if (mine === run) setText('#live-working', busy ? 'Turning speech into text on this device…' : ''); },
     error: message => { if (mine === run) finish(host, `${message} ${summary()}`, true); },
     ended: () => { if (mine === run) void pending.then(() => finish(host, summary())); },
   };
   try {
-    session = model ? await voice.livePrivately(model, hooks) : voice.liveWithBrowser(hooks);
+    const started = model ? await voice.livePrivately(model, hooks) : voice.liveWithBrowser(hooks);
+    if (mine !== run) { started.cancel(); return; }
+    session = started;
   } catch (error) {
     if (mine === run) finish(host, error instanceof Error ? error.message : 'Live listening could not start. Please try again.', true);
     return;
   }
-  if (mine !== run) { session?.cancel(); session = null; return; }
   live.phase = 'on';
   live.started = Date.now();
   ticker = setInterval(() => {
@@ -133,12 +186,16 @@ function stop(host: LiveHost, reason = ''): void {
 async function start(host: LiveHost, agreed: boolean): Promise<void> {
   const live = ui.find.live;
   if (live.phase === 'on' || live.phase === 'starting') return;
+  const mine = ++run;
+  live.phase = 'starting';
+  host.render();
   let voice: typeof import('./voice/voice');
   try { voice = await import('./voice/voice'); }
-  catch { return host.status('Live listening could not load. Check your connection, or type instead.', true); }
+  catch { if (mine === run) finish(host, 'Live listening could not load. Check your connection, or type instead.', true); return; }
+  if (mine !== run) return;
   const model = privateModel();
   if (!model) {
-    if (!voice.browserSpeechSupported()) return host.status('This browser has no speech service. Choose private voice in Settings to listen live on this device.', true);
+    if (!voice.browserSpeechSupported()) return finish(host, 'This browser has no speech service. Choose private voice in Settings to listen live on this device.', true);
     if (!agreed) {
       live.phase = 'consent';
       host.render();
@@ -146,12 +203,14 @@ async function start(host: LiveHost, agreed: boolean): Promise<void> {
       return focus('[data-action="live-agree"]');
     }
   } else {
-    if (!voice.privateVoiceSupported()) return host.status('Private voice is not supported in this browser. Choose the browser speech service in Settings.', true);
+    if (!voice.privateVoiceSupported()) return finish(host, 'Private voice is not supported in this browser. Choose the browser speech service in Settings.', true);
     let downloaded = false;
     try { downloaded = await voice.privateDownloaded(model); }
-    catch (error) { return host.status(error instanceof Error ? error.message : 'Private voice could not start.', true); }
+    catch (error) { if (mine === run) finish(host, error instanceof Error ? error.message : 'Private voice could not start.', true); return; }
+    if (mine !== run) return;
     ui.find.voice.downloaded = downloaded;
     if (!downloaded) {
+      live.phase = 'off';
       ui.find.voice.phase = 'consent';
       host.render();
       host.status(`Live listening on this device needs private voice, a one-time download of about ${privateSize(model)}. Download it, then start live listening again.`);
@@ -175,9 +234,18 @@ export async function liveAction(action: string, host: LiveHost): Promise<void> 
     case 'live-stop': return stop(host);
     case 'live-clear':
       live.detections = [];
+      clearRelated();
       host.render();
       host.status('The list of heard verses was cleared.');
       return focus('[data-action="live-start"]');
+    case 'live-related':
+      live.related = !live.related;
+      clearRelated();
+      host.render();
+      host.status(live.related
+        ? 'Related suggestions are on for the next completed speech. They are not quotations. Meaning search is used only if already downloaded.'
+        : 'Related suggestions are off. Quoted and referenced verse detection is unchanged.');
+      return focus('[data-action="live-related"]');
   }
 }
 
